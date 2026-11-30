@@ -1,0 +1,1 @@
+- Publish `syspi` to PyPI as platform wheels carrying the release binary, so `pip install syspi` installs the command on Linux, macOS and Windows without Go or a download at install time; `python -m syspi` runs it too.

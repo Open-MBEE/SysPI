@@ -111,7 +111,18 @@ Consumers can analyze these sources with their chosen model tools.
 
 ## Install
 
-Linux and macOS:
+With pip, from [PyPI](https://pypi.org/project/syspi/) (Linux, macOS and Windows on x86-64 and
+arm64; needs only Python 3.8 or later):
+
+```sh
+pip install syspi        # or: pipx install syspi, uv tool install syspi
+```
+
+The wheel carries the release's own `syspi` binary for the platform, so nothing is downloaded
+or compiled at install time; `python -m syspi` runs it when the scripts directory is not on
+`PATH`.
+
+With the installer scripts, on Linux and macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Open-MBEE/SysPI/main/install.sh | sh
