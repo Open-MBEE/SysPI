@@ -12,8 +12,14 @@ import (
 	"github.com/Open-MBEE/SysPI/internal/project"
 )
 
-// DependencyModels exports verified textual sources from the project's lock closure.
-func DependencyModels(root, scratch string) ([]string, error) {
+// ModelSource is one textual dependency model: a path unique in the export and its bytes.
+type ModelSource struct {
+	Path string
+	Data []byte
+}
+
+// DependencyModels reads verified textual sources from the project's lock closure.
+func DependencyModels(root string) ([]ModelSource, error) {
 	p, err := project.ReadProject(root)
 	if err != nil {
 		return nil, err
@@ -38,7 +44,7 @@ func DependencyModels(root, scratch string) ([]string, error) {
 	}
 	seen := make(map[string]bool)
 	staged := make(map[string]bool)
-	var sources []string
+	var sources []ModelSource
 	for i := 0; i < len(queue); i++ {
 		o, err := origin.Parse(queue[i])
 		if err != nil {
@@ -71,22 +77,24 @@ func DependencyModels(root, scratch string) ([]string, error) {
 			continue
 		}
 		staged[dir] = true
-		destination := filepath.Join(scratch, fmt.Sprintf("dependency-%d", i))
-		var files []string
+		prefix := fmt.Sprintf("dependency-%d/", i)
+		var models []project.TextModel
 		if e.Kind == lock.KindArchive {
-			files, err = extractLockedText(dir, destination, e.SHA256)
+			models, err = lockedTextModels(dir, e.SHA256)
 		} else {
-			files, err = copyTextModels(dir, destination)
+			models, err = directoryTextModels(dir)
 		}
 		if err != nil {
 			return nil, err
 		}
-		sources = append(sources, files...)
+		for _, m := range models {
+			sources = append(sources, ModelSource{Path: prefix + m.Name, Data: m.Data})
+		}
 	}
 	return sources, nil
 }
 
-func extractLockedText(file, dst, sha256 string) ([]string, error) {
+func lockedTextModels(file, sha256 string) ([]project.TextModel, error) {
 	a, err := project.OpenArchive(file)
 	if err != nil {
 		return nil, err
@@ -95,29 +103,21 @@ func extractLockedText(file, dst, sha256 string) ([]string, error) {
 	if a.SHA256 != sha256 {
 		return nil, fmt.Errorf("%s: archive no longer matches the lock", file)
 	}
-	return a.ExtractTextModels(dst)
+	return a.TextModels()
 }
 
-func copyTextModels(src, dst string) ([]string, error) {
-	members, err := project.Members(src)
+func directoryTextModels(dir string) ([]project.TextModel, error) {
+	members, err := project.Members(dir)
 	if err != nil {
 		return nil, err
 	}
-	files := project.TextModelMembers(members)
-	for i, member := range files {
-		name := filepath.FromSlash(member)
-		data, err := os.ReadFile(filepath.Join(src, name))
+	var models []project.TextModel
+	for _, member := range project.TextModelMembers(members) {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(member)))
 		if err != nil {
 			return nil, err
 		}
-		target := filepath.Join(dst, name)
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			return nil, err
-		}
-		files[i] = target
+		models = append(models, project.TextModel{Name: member, Data: data})
 	}
-	return files, nil
+	return models, nil
 }
