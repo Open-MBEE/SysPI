@@ -42,6 +42,7 @@ func TestTopLevelNames(t *testing.T) {
 		{"references are not declarations", "a.sysml", "dependency A to B;\ndependency A, C to B;\ndependency Use from A to B;\nconnect a to b;\nflow a.x to b.y;\nflow c to d;\nflow f from a.x to b.y;\nmetadata Approved about A;\n@Approved;\nmetadata m : Approved;\n@n : Approved;\nperform start;\nperform action go;\nassert not satisfy R by a;\nsatisfy requirement r : R by a;", []string{"Use", "f", "m", "n", "go", "r"}},
 		{"kerml relationships", "a.kerml", "specialization S subtype A specializes B;\nsubtype A specializes B;\nconnector a to b;\nconnector c from a to b;\nbinding a = b;\nbinding e of a = b;\nsuccession a then b;\nsuccession s first a then b;\nfeaturing f by T;\nfeaturing G of f by T;\ndisjoining D disjoint A from B;", []string{"S", "c", "e", "s", "G", "D"}},
 		{"body expression", "a.kerml", "feature n = list->collect { in x; x + 1 };\nfeature m = (a < b) && (c > d);\nclass Z;", []string{"n", "m", "Z"}},
+		{"kerml named connector ends", "a.kerml", "connector e1 references a to e2 references b;\nconnector e1 ::> a to e2 ::> b;\nconnector all e1 references a to e2 references b;\nsuccession e1 references a then e2 references b;\nbinding e1 references a = e2 references b;\nconnector c references x from e1 references a to e2 references b;\nconnector d : T (e1 references a, e2 references b);\nconnector lone;", []string{"c", "d", "lone"}},
 		{"not a textual file", "a.json", "package A;", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
