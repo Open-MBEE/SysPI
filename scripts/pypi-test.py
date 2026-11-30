@@ -76,7 +76,11 @@ def main() -> int:
 
         # --- build ------------------------------------------------------------
         dist = work / "dist"
-        built = run("bash", ROOT / "scripts" / "build-release-artifacts.sh", TAG, dist, env=env)
+        # Looked up on PATH: Windows would otherwise run System32's WSL launcher instead of Git's bash.
+        bash = shutil.which("bash")
+        if bash is None:
+            sys.exit("pypi-test: bash is not on PATH")
+        built = run(bash, ROOT / "scripts" / "build-release-artifacts.sh", TAG, dist, env=env)
         if not check("fake release built", built.returncode == 0, built.stdout):
             return 1
         wheels = work / "wheels"
