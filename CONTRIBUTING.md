@@ -49,9 +49,16 @@ The repository follows git-flow:
    identity is the workflow on the tag), creates the GitHub release with the changelog section
    as its notes, then installs it on all three systems with `install.sh` / `install.ps1`.
    A tag without a `CHANGELOG.md` section publishes nothing.
+4. The same workflow then wraps those binaries into one wheel per platform
+   (`scripts/build-pypi-wheels.py`), publishes them to PyPI as `syspi` with trusted publishing
+   (PyPI project `syspi`, publisher `Open-MBEE/SysPI`, workflow `release.yml`, environment
+   `pypi`; no token is stored) and installs the version from PyPI on all three systems. A tag
+   `vX.Y.Z` publishes `X.Y.Z`; `vX.Y.Z-rc.N` (`alpha`, `beta`) publishes the pre-release
+   `X.Y.ZrcN`, which pip installs only on request. The GitHub release is created first, so a
+   failed PyPI job can be re-run alone.
 
 `scripts/install-test.sh` runs the installers against a fake release served locally; CI runs it
-on every pull request. To rehearse a release locally: `scripts/build-release-artifacts.sh v0.0.0-rc dist`.
+on every pull request, and `scripts/pypi-test.py` does the same for the wheels. To rehearse a release locally: `scripts/build-release-artifacts.sh v0.0.0-rc dist`.
 
 ## Licence
 

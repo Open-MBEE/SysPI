@@ -71,6 +71,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: scripts/install-test.ps1
+  pypi-wheels:
+    name: PyPI wheels from a fake release (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build, check and install the wheels
+        run: python scripts/pypi-test.py
   changelog-fragments:
     name: Changelog fragments well-formed
     runs-on: ubuntu-latest
