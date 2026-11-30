@@ -46,6 +46,7 @@ def run(*argv: str | os.PathLike, env: dict[str, str] | None = None) -> subproce
 
 
 def load_builder():
+    sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location("build_pypi_wheels", BUILD)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
