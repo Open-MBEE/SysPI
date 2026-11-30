@@ -207,9 +207,8 @@ jobs:
           $reported = & "$env:RUNNER_TEMP\syspi\syspi.exe" version
           if ($reported -ne "syspi $env:TAG") { throw "reports '$reported'" }
 
-  # Trusted publishing: registered on PyPI as Open-MBEE/SysPI, workflow release.yml,
-  # environment pypi; no token, each file attested. Runs after the GitHub release exists, so
-  # a failure here can be re-run alone.
+  # Trusted publishing (workflow release.yml, environment pypi): no token, each file attested.
+  # Runs after the GitHub release exists, so a failure here can be re-run alone.
   pypi:
     name: Publish the wheels to PyPI
     needs: publish
