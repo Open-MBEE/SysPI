@@ -17,11 +17,17 @@ __all__ = ["find_syspi_bin"]
 def find_syspi_bin() -> str:
     """Return the path of the syspi executable this package was installed with."""
     name = "syspi" + (".exe" if os.name == "nt" else "")
-    candidates = [os.path.join(sysconfig.get_path("scripts"), name)]
-    # `pip install --user` and `pip install --target` put scripts elsewhere.
+    here = os.path.dirname(os.path.abspath(__file__))
+    environment = os.path.join(sysconfig.get_path("scripts"), name)
     user_scheme = sysconfig.get_preferred_scheme("user") if hasattr(sysconfig, "get_preferred_scheme") else f"{os.name}_user"
-    candidates.append(os.path.join(sysconfig.get_path("scripts", scheme=user_scheme), name))
-    candidates.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", name))
+    user = os.path.join(sysconfig.get_path("scripts", scheme=user_scheme), name)
+    # The scripts directory of the install this module came from goes first, so a
+    # `pip install --user` copy is not shadowed by an older environment-wide one.
+    user_site = sysconfig.get_path("purelib", scheme=user_scheme)
+    in_user_site = os.path.normcase(os.path.dirname(here)) == os.path.normcase(os.path.abspath(user_site))
+    candidates = [user, environment] if in_user_site else [environment, user]
+    # `pip install --target` puts scripts in <target>/bin.
+    candidates.append(os.path.join(os.path.dirname(here), "bin", name))
     for path in candidates:
         if os.path.isfile(path):
             return path

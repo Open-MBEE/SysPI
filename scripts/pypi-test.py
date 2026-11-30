@@ -150,6 +150,18 @@ def main() -> int:
                     check("python -m syspi runs it", out.returncode == 0 and out.stdout.strip() == f"syspi {TAG}", out.stdout)
                     out = run(python, "-m", "syspi", "no-such-command")
                     check("python -m syspi passes the exit status on", out.returncode not in (0, None), out.stdout)
+                    # A user-site copy beside the environment's one: the module must find its own binary.
+                    exe = "syspi.exe" if os.name == "nt" else "syspi"
+                    user_env = {**os.environ, "PYTHONUSERBASE": str(work / "userbase")}
+                    probe = "import sysconfig as s; u = s.get_preferred_scheme('user'); print(s.get_path('purelib', scheme=u)); print(s.get_path('scripts', scheme=u))"
+                    user_lib, user_scripts = (pathlib.Path(l) for l in run(python, "-c", probe, env=user_env).stdout.splitlines()[-2:])
+                    shutil.copytree(ROOT / "packaging" / "pypi" / "syspi", user_lib / "syspi")
+                    user_scripts.mkdir(parents=True)
+                    shutil.copy2(scripts / exe, user_scripts / exe)
+                    user_env["PYTHONPATH"] = str(user_lib)
+                    out = run(python, "-c", "import syspi; print(syspi.find_syspi_bin())", env=user_env)
+                    found = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else ""
+                    check("a user install runs its own binary", out.returncode == 0 and os.path.normcase(found) == os.path.normcase(str(user_scripts / exe)), out.stdout)
                     gone = run(python, "-m", "pip", "uninstall", "-y", "syspi")
                     check("pip uninstalls it", gone.returncode == 0 and not (scripts / ("syspi.exe" if os.name == "nt" else "syspi")).exists(), gone.stdout)
     finally:
