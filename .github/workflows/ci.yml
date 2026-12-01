@@ -38,20 +38,7 @@ jobs:
       - name: Install mercurial and subversion (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          # The community feed answers 503/504 now and then, and choco exits 0 when a package it could not
-          # even fetch is left out; install one at a time and trust only the binary on disk.
-          $tools = @{ hg = 'C:\Program Files\Mercurial\hg.exe'; sliksvn = 'C:\Program Files\SlikSvn\bin\svn.exe' }
-          foreach ($pkg in $tools.Keys | Sort-Object) {
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
-              choco install -y --no-progress $pkg
-              if ($LASTEXITCODE -eq 0 -and (Test-Path $tools[$pkg])) { break }
-              if ($attempt -eq 3) { throw "choco install $pkg failed $attempt times (last exit code $LASTEXITCODE)" }
-              Start-Sleep -Seconds (30 * $attempt)
-            }
-          }
-          Add-Content $env:GITHUB_PATH 'C:\Program Files\Mercurial'
-          Add-Content $env:GITHUB_PATH 'C:\Program Files\SlikSvn\bin'
+        run: ./scripts/setup-windows-vcs.ps1
       - name: Versions
         run: go version && git --version && hg --version | head -1 && svn --version --quiet
       - name: Build
@@ -84,6 +71,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: scripts/install-test.ps1
+  pypi-wheels:
+    name: PyPI wheels from a fake release (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build, check and install the wheels
+        run: python scripts/pypi-test.py
   changelog-fragments:
     name: Changelog fragments well-formed
     runs-on: ubuntu-latest
@@ -93,7 +101,7 @@ jobs:
   changelog:
     name: Changelog fragment
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:

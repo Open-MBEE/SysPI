@@ -219,31 +219,37 @@ func (a *Archive) readMember(f *zip.File, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// Extract writes the archive's members into dst, which must not exist.
-func (a *Archive) Extract(dst string) error {
-	if _, err := os.Lstat(dst); err == nil {
-		return fmt.Errorf("%s already exists", dst)
-	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+func (a *Archive) extractMember(dst, name string) error {
+	target := filepath.Join(dst, filepath.FromSlash(name))
+	if err := confinedTo(dst, target); err != nil {
 		return err
 	}
-	for name, f := range a.byName {
-		target := filepath.Join(dst, filepath.FromSlash(name))
-		if err := confinedTo(dst, target); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		data, err := a.readMember(f, MaxArchiveSize)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
 	}
-	return nil
+	data, err := a.readMember(a.byName[name], MaxArchiveSize)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(target, data, 0o644)
+}
+
+// ExtractTextModels copies verified textual model members into a fresh directory.
+func (a *Archive) ExtractTextModels(dst string) ([]string, error) {
+	names := TextModelMembers(a.Members)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return nil, err
+	}
+	for i, name := range names {
+		if err := a.extractMember(dst, name); err != nil {
+			return nil, err
+		}
+		names[i] = filepath.Join(dst, filepath.FromSlash(name))
+	}
+	return names, nil
 }
 
 // normalizeMemberPath validates a ZIP member name: relative, "/"-separated,

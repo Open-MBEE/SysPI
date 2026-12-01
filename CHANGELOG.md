@@ -4,6 +4,33 @@ All notable changes to SysPI are recorded here, in [Keep a Changelog](https://ke
 form; SysPI follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and each release's tag
 equals its version, as `.project.json` requires of the packages it installs.
 
+## 0.3.0 - 2026-11-30
+
+### Added
+
+- Add a `dependency-sources` command for editors to read verified SysML and KerML sources from the locked graph, including dependencies of metadata-only packages and one copy per installed source.
+- Publish a checksummed `syspi-wasip1-wasm.wasm` release asset for offline verification and model source export in WASI hosts.
+- Publish `syspi` to PyPI as platform wheels carrying the release binary, so `pip install syspi` installs the command on Linux, macOS and Windows without Go or a download at install time; `python -m syspi` runs it too.
+
+### Changed
+
+- The changelog-fragment check skips a release pull request into `main`, whose fragments the release commit has already folded into `CHANGELOG.md`.
+
+### Removed
+
+- The unused `Archive.Extract` and its `confinedTo` helper: archives are installed as `.kpar` files and read in place, so nothing but tests unpacked one.
+- The unused `version.Sort` helper; nothing in the module called it.
+
+### Fixed
+
+- `syspi bundle` without `-index` now indexes the names and short names of every declaration at
+  the root of a `.sysml` or `.kerml` file (KerML 1.1 Table 13, Note 1), not only the names of
+  packages that start a line: short names (`package <v> Vehicle`), KerML namespaces, definitions,
+  usages, types and features at the root, several declarations on one line, and a declaration
+  after a closing brace. Braces and keywords inside notes, comments, string values and quoted
+  names no longer mislead it, and escape sequences in a quoted name are resolved.
+- Provision Mercurial and Subversion in Windows CI from pinned upstream MSIs and verify the extracted executables before running the VCS tests.
+
 ## 0.2.0 - 2026-11-18
 
 ### Added

@@ -232,15 +232,30 @@ writes, not translated.
 
 `update` is the one command that moves a lock entry the graph can keep.
 `syspi update [<resource>…]` re-resolves the named usages of `.project.json` — every repository of the closure when none is named — to the
-highest tagged version that satisfies their constraints, ignoring the lock; whatever moved is
+highest tagged version that satisfies their constraints, ignoring the lock for those usages; whatever moved is
 installed, the lock rewritten, and the copies the moved entries left under `lib/` removed as
 `remove` removes them. A usage `update` names takes that highest version or the run reports the
-conflict; it never settles for a lower one, and an entry it does not name keeps its lock entry.
-Every other command (`add`, `install`, `sync`, `lock`, `remove`) keeps a
-lock entry that satisfies its constraint. `syspi outdated [-json] [<resource>…]` resolves the same
+conflict; it never settles for a lower one. A targeted update keeps other compatible lock
+entries pinned. Ordinary online resolution (`add`, `install`, `sync`, `lock`, `remove`)
+prefers the lock and can reconsider a pin when a later requirement conflicts.
+`syspi outdated [-json] [<resource>…]` resolves the same
 way and reports each entry that would move (`name old -> new`, plus entries the move would add or
 drop), writing nothing. Archives, local directories and standard libraries have no versions to
 choose from: their usage names what they are, and `update` leaves them.
+
+### Resolver benchmarks
+
+Run the local benchmark with a Git executable on `PATH`:
+
+```sh
+go test -run '^$' -bench '^BenchmarkDependencyGraph$' -benchtime=3x ./internal/install
+```
+
+The benchmark runs both `lock` and `install` against 34 and 130 dependencies.
+Each graph mixes shared local dependencies with two tagged Git repositories.
+It measures cases that backtrack to a valid lock and cases that report a
+conflict. Use graphs with more versioned repositories to measure search cost
+when many dependencies offer alternate versions.
 
 ## Install layout
 
@@ -308,8 +323,31 @@ whose keys are top-level model names and short names and whose values are
 archive-relative paths. For example, `{"Vehicle":"models/vehicles.sysml","v":"models/vehicles.sysml"}`.
 SysPI checks that every entry points to a model file in the bundle and omits the
 index input file from the archive. A model-aware exporter must establish that the
-names and short names are complete. Without `-index`, SysPI uses its textual
-package scanner.
+names and short names are complete.
+
+### Model index from the textual scanner
+
+Without `-index`, SysPI builds the index itself from the `.sysml` and `.kerml` members; `.json`
+and `.xmi` members are not read. KerML 1.1 Table 13, Note 1 asks for the non-null names and
+short names of the top-level elements of each root namespace, so for every declaration at the
+root of a file the scanner records `<shortName>` and the name that follow its keywords:
+`package <v> Vehicle`, `namespace N`, `part def <p> 'Power Train'`, `class C`, `attribute x`,
+whatever the visibility. Escape sequences in a quoted name are resolved. When two files declare
+the same name, the path that sorts first is recorded.
+
+The scanner is lexical, not a parser, and never runs another tool. It skips notes, comments
+and string values, tracks braces to find the root, and knows the reserved keywords of each
+notation. That leaves these limits:
+
+- Names an `alias` or a public `import` adds to the global scope are not indexed.
+- A file with syntax errors is not diagnosed and may yield wrong or missing names.
+- A usage introduced by `perform`, `exhibit`, `include`, `assert`, `satisfy` or `event` is
+  indexed only when its own keyword follows (`perform action a`); any other keyword that
+  cannot start a root declaration ends the scan of that declaration.
+- Letters outside `a`-`z` and `A`-`Z` are accepted in an unquoted name, which the notation
+  does not allow.
+
+Use `-index` with an exporter-built index when a package needs more than that.
 
 ### Publish a KPAR
 

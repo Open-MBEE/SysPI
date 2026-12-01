@@ -5,6 +5,8 @@ name: Release
 # archives are built, their checksum manifest signed with cosign (keyless, the identity being
 # this workflow on the tag), and the GitHub release created with the CHANGELOG.md section
 # of the version as its notes. The installers are then run against the published release.
+# The same binaries are published to PyPI as platform wheels (trusted publishing) and
+# installed from there with pip.
 
 on:
   push:
@@ -42,20 +44,7 @@ jobs:
       - name: Install mercurial and subversion (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          # The community feed answers 503/504 now and then, and choco exits 0 when a package it could not
-          # even fetch is left out; install one at a time and trust only the binary on disk.
-          $tools = @{ hg = 'C:\Program Files\Mercurial\hg.exe'; sliksvn = 'C:\Program Files\SlikSvn\bin\svn.exe' }
-          foreach ($pkg in $tools.Keys | Sort-Object) {
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
-              choco install -y --no-progress $pkg
-              if ($LASTEXITCODE -eq 0 -and (Test-Path $tools[$pkg])) { break }
-              if ($attempt -eq 3) { throw "choco install $pkg failed $attempt times (last exit code $LASTEXITCODE)" }
-              Start-Sleep -Seconds (30 * $attempt)
-            }
-          }
-          Add-Content $env:GITHUB_PATH 'C:\Program Files\Mercurial'
-          Add-Content $env:GITHUB_PATH 'C:\Program Files\SlikSvn\bin'
+        run: ./scripts/setup-windows-vcs.ps1
       - name: Versions
         run: go version && git --version && hg --version | head -1 && svn --version --quiet
       - name: Build
@@ -77,6 +66,8 @@ jobs:
     permissions:
       contents: write # create the release and upload its assets
       id-token: write # cosign keyless signing
+    outputs:
+      pypi-version: ${{ steps.wheels.outputs.version }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
@@ -101,8 +92,30 @@ jobs:
           cd dist
           repeated=$(awk '{ print $2 }' SHA256SUMS.txt | sort | uniq -d)
           [[ -z "$repeated" ]] || { echo "::error::SHA256SUMS.txt lists more than once: $repeated"; exit 1; }
-          [[ $(wc -l < SHA256SUMS.txt) -eq 6 ]] || { echo "::error::SHA256SUMS.txt lists $(wc -l < SHA256SUMS.txt) assets, not 6"; exit 1; }
+          [[ $(wc -l < SHA256SUMS.txt) -eq 7 ]] || { echo "::error::SHA256SUMS.txt must list six native archives and one WASI binary"; exit 1; }
+          grep -Eq '^[0-9a-f]{64}  syspi-wasip1-wasm\.wasm$' SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
+
+      # One wheel per platform, each carrying the binary of the archive checked above.
+      - name: Build the PyPI wheels
+        id: wheels
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/build-pypi-wheels.py "$TAG" dist "$RUNNER_TEMP/wheels"
+          set -- "$RUNNER_TEMP"/wheels/syspi-*-py3-none-*.whl
+          [[ $# -eq 6 ]] || { echo "::error::expected six platform wheels, found $#"; exit 1; }
+          version=$(basename "$1" | sed -n 's/^syspi-\([^-]*\)-py3-none-.*\.whl$/\1/p')
+          [[ -n "$version" ]] || { echo "::error::no version in $(basename "$1")"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the wheels for the PyPI job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-wheels
+          path: ${{ runner.temp }}/wheels/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -193,3 +206,59 @@ jobs:
           .\install.ps1 -Version $env:TAG -InstallDir "$env:RUNNER_TEMP\syspi" -NoPath
           $reported = & "$env:RUNNER_TEMP\syspi\syspi.exe" version
           if ($reported -ne "syspi $env:TAG") { throw "reports '$reported'" }
+
+  # Trusted publishing (workflow release.yml, environment pypi): no token, each file attested.
+  # Runs after the GitHub release exists, so a failure here can be re-run alone.
+  pypi:
+    name: Publish the wheels to PyPI
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Fetch the wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-wheels
+          path: wheels/
+      - name: Publish to PyPI with trusted publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: wheels/
+          print-hash: true
+
+  validate-pypi:
+    name: Install from PyPI (${{ matrix.os }})
+    needs: [publish, pypi]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: pip install syspi
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.publish.outputs.pypi-version }}
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          bin="$RUNNER_TEMP/venv/bin"
+          [[ -d "$bin" ]] || bin="$RUNNER_TEMP/venv/Scripts"
+          # The index can take a moment to list a version it just accepted.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            "$bin/python" -m pip install --only-binary :all: "syspi==$VERSION" && break
+            [[ $attempt -lt 10 ]] || { echo "::error::syspi $VERSION is not installable from PyPI"; exit 1; }
+            sleep 30
+          done
+          "$bin/syspi" version | tr -d '\r' | grep -Fx "syspi $TAG"
+          "$bin/python" -m syspi version | tr -d '\r' | grep -Fx "syspi $TAG"
