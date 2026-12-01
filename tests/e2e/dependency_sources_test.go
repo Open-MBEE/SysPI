@@ -73,14 +73,11 @@ func TestExampleKPARs(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("usages = %v, want %v", got, want)
 				}
-				files, err := a.ExtractTextModels(filepath.Join(t.TempDir(), "models"))
-				if err != nil || len(files) != 1 || filepath.Base(files[0]) != example.member {
-					t.Fatalf("extract %s: %v, %v", example.member, files, err)
+				models, err := a.TextModels()
+				if err != nil || len(models) != 1 || models[0].Name != example.member {
+					t.Fatalf("read %s: %v, %v", example.member, models, err)
 				}
-				data, err := os.ReadFile(files[0])
-				if err != nil {
-					t.Fatal(err)
-				}
+				data := models[0].Data
 				source, err := os.ReadFile(filepath.Join(root, "models", example.member))
 				if err != nil {
 					t.Fatal(err)
@@ -141,5 +138,43 @@ func TestDependencySourceExport(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing sources: %v", want)
+	}
+}
+
+// The export touches no scratch storage and takes the flags of every project command.
+func TestDependencySourcesReadInPlace(t *testing.T) {
+	bin := syspiBinary(t)
+	root, served, library := t.TempDir(), t.TempDir(), t.TempDir()
+	server := httptest.NewServer(http.FileServer(http.Dir(served)))
+	defer server.Close()
+	write(t, library, project.ProjectFile, `{"name":"tools","version":"1.0.0"}`)
+	write(t, library, project.MetaFile, sysmlBundleMeta)
+	write(t, library, "Tools.sysml", "package Upper;\n")
+	bundled := filepath.Join(t.TempDir(), "tools.kpar")
+	sh(t, library, bin, "bundle", "-o", bundled, ".")
+	// Two members that differ only by case, which one directory cannot hold everywhere.
+	rezip(t, bundled, filepath.Join(served, "tools.kpar"), func(m map[string][]byte) {
+		m["tools.sysml"] = []byte("package Lower;\n")
+	})
+	sh(t, root, bin, "init", "-name", "demo")
+	sh(t, root, bin, "add", server.URL+"/tools.kpar")
+
+	missing := filepath.Join(t.TempDir(), "missing")
+	env := []string{"TMPDIR=" + missing, "TMP=" + missing, "TEMP=" + missing}
+	output, err := shErr(root, env, bin, "dependency-sources", "-offline", "-q")
+	if err != nil {
+		t.Fatalf("dependency-sources -offline -q without a temporary directory: %v\n%s", err, output)
+	}
+	var sources []struct{ Path, Text string }
+	if err := json.Unmarshal([]byte(output), &sources); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, source := range sources {
+		got[filepath.Base(source.Path)] = source.Text
+	}
+	want := map[string]string{"Tools.sysml": "package Upper;\n", "tools.sysml": "package Lower;\n"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sources = %v, want %v", got, want)
 	}
 }
