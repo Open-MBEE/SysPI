@@ -182,6 +182,12 @@ func (o *Origin) Canonical() string {
 		}
 		return s + "download_url=" + Encode(o.Source)
 	}
+	if strings.HasPrefix(o.Resource, "file://") {
+		return o.Resource
+	}
+	if o.Kind == LocalArchive && o.Version != "" {
+		return o.Source + "@" + o.Version
+	}
 	return o.Source
 }
 
@@ -231,7 +237,7 @@ func Parse(resource string) (*Origin, error) {
 		if !ok {
 			return nil, fmt.Errorf("resource %q: file URIs must name a path on this machine (file:///path)", res)
 		}
-		return parseLocal(res, rest)
+		return parseLocal(res, rest, true)
 	}
 	if strings.Contains(res, "://") {
 		return nil, fmt.Errorf("resource %q: unsupported URL scheme; a repository is written as %s", res, Spellings)
@@ -239,7 +245,7 @@ func Parse(resource string) (*Origin, error) {
 	if m := scpLike.FindStringSubmatch(res); m != nil && !filepath.IsAbs(res) && !strings.HasPrefix(res, ".") {
 		return nil, fmt.Errorf("resource %q: scp-style clone addresses are not identities; write git+ssh://%s%s/%s or another of %s", res, m[1], m[2], strings.TrimSuffix(m[3], ".git"), Spellings)
 	}
-	return parseLocal(res, res)
+	return parseLocal(res, res, false)
 }
 
 func parsePkg(res, rest string) (*Origin, error) {
@@ -548,11 +554,32 @@ func fileURIPath(rest string) (string, bool) {
 
 // parseLocal handles file:// URIs and plain paths: a .kpar is a local
 // archive, anything else an editable project directory.
-func parseLocal(res, p string) (*Origin, error) {
+func parseLocal(res, p string, fileURI bool) (*Origin, error) {
+	// Native archive filenames may contain literal resource delimiters.
+	if !fileURI {
+		if strings.HasSuffix(strings.ToLower(p), ".kpar") {
+			return &Origin{Kind: LocalArchive, Source: p, Resource: res}, nil
+		}
+		if i := strings.LastIndexByte(p, '@'); i >= 0 && strings.HasSuffix(strings.ToLower(p[:i]), ".kpar") {
+			file, ver, err := cutVersion(res, p)
+			if err != nil {
+				return nil, err
+			}
+			if ver != "" {
+				return &Origin{Kind: LocalArchive, Source: file, Version: ver, Resource: res}, nil
+			}
+		}
+	}
 	p, sub := cutFragment(p)
 	p, ver, err := cutVersion(res, p)
 	if err != nil {
 		return nil, err
+	}
+	if fileURI {
+		p, err = url.PathUnescape(p)
+		if err != nil {
+			return nil, fmt.Errorf("resource %q: invalid file URI path: %w", res, err)
+		}
 	}
 	if p == "" {
 		return nil, fmt.Errorf("resource %q: empty path", res)

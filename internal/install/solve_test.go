@@ -280,7 +280,7 @@ func (s *countingCandidateSource) Export(_ context.Context, _ vcs.Version, dst s
 
 func candidateFixture(t testing.TB) (*resolver, request, vcs.Version) {
 	t.Helper()
-	req, err := parseRequest(project.Usage{Resource: "git+https://example.org/base"}, project.ProjectFile)
+	req, err := parseRequest(project.Usage{Resource: "git+https://example.org/base"}, project.ProjectFile, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

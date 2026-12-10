@@ -38,6 +38,11 @@ bare vcs_url notation `git+https://…`, `git+ssh://[<user>@]…`, `git://…`, 
 optional `@<version>` and `#<subpath>`. A repository on a Windows machine is
 `<vcs>+file:///C:/path` (RFC 8089); `<vcs>+file://C:/path` is accepted as input and normalised to
 it, and the same two forms name a local `.kpar` or project directory (`file:///C:/tools.kpar`).
+Percent-encode filename characters such as spaces, `#`, and `@` in archive and directory
+file URLs. A native path ending in `.kpar` is a literal filename. To pin an archive version,
+append `@<version>` after the extension or pass a separate version constraint to `add`.
+Relative local usages declared by an editable project resolve from that project's directory.
+For portable archives, use hosted dependency resources so install can resolve them on another machine.
 On other systems `/C:/path` is an ordinary directory named `C:`. The version-free identity (`vcs_url` without `@<version>`)
 is what the lock records as `resource`; what the VCS executable is given is kept as `source`
 (`git+ssh` stays SSH; the path is cloned exactly as written, so `…/repo` and `…/repo.git` are

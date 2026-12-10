@@ -162,7 +162,7 @@ func TestVerifyRelativeLocalDir(t *testing.T) {
 func TestVerifyUnknownKindAndUsageFields(t *testing.T) {
 	dir := consumer(t, project.Usage{Resource: "pkgs/dev"})
 	write(t, dir, "pkgs/dev/.project.json", `{"name":"dev","version":"0.0.1","usage":[{"resource":"pkgs/core 1.0.0"}]}`)
-	write(t, dir, "pkgs/core 1.0.0/.project.json", `{"name":"core","version":"1.0.0"}`)
+	write(t, dir, "pkgs/dev/pkgs/core 1.0.0/.project.json", `{"name":"core","version":"1.0.0"}`)
 	run(t, dir, Options{})
 	lk, _, _ := lock.Read(dir, project.LockFile)
 	lk.Put(lock.Entry{Resource: "https://example.invalid/x.kpar", Kind: "tarball", Name: "x", Version: "1.0.0"})
@@ -259,5 +259,20 @@ func rewriteArchive(t *testing.T, p string, replace map[string]string) {
 	w.Close()
 	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEditableProjectResolvesSiblingUsage(t *testing.T) {
+	dir := consumer(t, project.Usage{Resource: "deps/drive"})
+	write(t, dir, "deps/drive/.project.json", `{"name":"drive","version":"1.0.0","usage":[{"resource":"../power"}]}`)
+	write(t, dir, "deps/power/.project.json", `{"name":"power","version":"1.0.0"}`)
+	write(t, dir, "deps/power/Power.sysml", "package Power;\n")
+	run(t, dir, Options{})
+	run(t, dir, Options{Offline: true})
+	if ds, _, err := Verify(dir); err != nil || len(ds) != 0 {
+		t.Fatalf("Verify: %v, %v", ds, err)
+	}
+	if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 {
+		t.Fatalf("DependencyModels: %v, %v", sources, err)
 	}
 }

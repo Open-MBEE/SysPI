@@ -167,7 +167,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	}
 	r := &resolver{ctx: ctx, opts: opts, old: old, fresh: lock.New(), chosen: map[string]*lock.Entry{}, sums: map[string]map[string]string{}, res: &Result{}, libDir: filepath.Join(root, project.LibDir), slots: map[string]slot{}, tags: map[repository][]vcs.Version{}}
 	for _, u := range proj.Usage {
-		req, err := parseRequest(u, project.ProjectFile)
+		req, err := parseRequest(u, project.ProjectFile, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -252,8 +252,8 @@ func (r *resolver) rollback(backups []staged) {
 }
 
 // parseRequest resolves a usage to its origin, identity and constraint once.
-func parseRequest(u project.Usage, requester string) (request, error) {
-	o, err := origin.Parse(u.Resource)
+func parseRequest(u project.Usage, requester string, parent *lock.Entry) (request, error) {
+	o, err := usageOrigin(u.Resource, parent)
 	if err != nil {
 		return request{}, fmt.Errorf("%s: usage %q: %w", requester, u.Resource, err)
 	}
@@ -262,6 +262,18 @@ func parseRequest(u project.Usage, requester string) (request, error) {
 		return request{}, fmt.Errorf("%s: %w", requester, err)
 	}
 	return request{resource: u.Resource, constraint: c, requester: requester, origin: o, identity: o.Identity()}, nil
+}
+
+// usageOrigin anchors editable dependencies to the directory declaring the usage.
+func usageOrigin(resource string, parent *lock.Entry) (*origin.Origin, error) {
+	o, err := origin.Parse(resource)
+	if err != nil || parent == nil || parent.Kind != lock.KindLocal {
+		return o, err
+	}
+	if (o.Kind == origin.LocalDir || o.Kind == origin.LocalArchive) && !filepath.IsAbs(o.Source) {
+		o.Source = filepath.ToSlash(filepath.Join(parent.Source, o.Source))
+	}
+	return o, nil
 }
 
 // usageConstraint derives the constraint of a usage: versionConstraint when
@@ -362,7 +374,7 @@ func (r *resolver) resolveFixed(o *origin.Origin, req request) error {
 // enqueueUsages queues the transitive usages of a resolved package.
 func (r *resolver) enqueueUsages(e *lock.Entry, p *project.Project) error {
 	for _, u := range p.Usage {
-		req, err := parseRequest(u, e.Resource)
+		req, err := parseRequest(u, e.Resource, e)
 		if err != nil {
 			return err
 		}
@@ -598,7 +610,7 @@ func (r *resolver) lockedArchivePath(old *lock.Entry) string {
 // own — and an offline run walks the closure from the lock alone.
 func (r *resolver) requeueLocked(e *lock.Entry, old *lock.Entry) error {
 	for _, u := range old.Usage {
-		req, err := parseRequest(project.Usage{Resource: u.Resource, VersionConstraint: u.VersionConstraint}, e.Resource)
+		req, err := parseRequest(project.Usage{Resource: u.Resource, VersionConstraint: u.VersionConstraint}, e.Resource, e)
 		if err != nil {
 			return fmt.Errorf("%s: locked %w", e.Resource, errors.Unwrap(err))
 		}

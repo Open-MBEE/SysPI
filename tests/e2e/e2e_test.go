@@ -702,3 +702,32 @@ func TestHostedArchive(t *testing.T) {
 		t.Fatalf("lock changed offline:\n%s\n%s", lk, lk2)
 	}
 }
+
+func TestAddLocalArchiveVersion(t *testing.T) {
+	bin := syspiBinary(t)
+	root := t.TempDir()
+	library, consumer := filepath.Join(root, "library"), filepath.Join(root, "consumer")
+	for _, dir := range []string{library, consumer} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh(t, library, bin, "init", "-publisher", "acme", "-name", "drive", "-version", "1.2.0")
+	archive := filepath.Join(root, "drive #@%.kpar")
+	sh(t, root, bin, "bundle", "-o", archive, library)
+	sh(t, consumer, bin, "init")
+	manifest := filepath.Join(consumer, project.ProjectFile)
+	before, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := shErr(consumer, nil, bin, "add", "--", archive+"@9.0.0"); err == nil || !strings.Contains(out, "9.0.0") {
+		t.Fatalf("add accepted a mismatched version: %v %s", err, out)
+	}
+	after, err := os.ReadFile(manifest)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("failed add changed the manifest: %v", err)
+	}
+	sh(t, consumer, bin, "add", "--", archive+"@1.2.0")
+	sh(t, consumer, bin, "verify")
+}

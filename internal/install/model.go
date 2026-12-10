@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/Open-MBEE/SysPI/internal/lock"
-	"github.com/Open-MBEE/SysPI/internal/origin"
 	"github.com/Open-MBEE/SysPI/internal/project"
 )
 
@@ -38,28 +37,32 @@ func DependencyModels(root string) ([]ModelSource, error) {
 		return nil, fmt.Errorf("dependency source export requires a verified installation: %s", discrepancies[0])
 	}
 
-	queue := make([]string, 0, len(p.Usage))
+	type usage struct {
+		resource string
+		parent   *lock.Entry
+	}
+	queue := make([]usage, 0, len(p.Usage))
 	for _, u := range p.Usage {
-		queue = append(queue, u.Resource)
+		queue = append(queue, usage{resource: u.Resource})
 	}
 	seen := make(map[string]bool)
 	staged := make(map[string]bool)
 	var sources []ModelSource
 	for i := 0; i < len(queue); i++ {
-		o, err := origin.Parse(queue[i])
+		o, err := usageOrigin(queue[i].resource, queue[i].parent)
 		if err != nil {
 			return nil, err
 		}
 		e := lockedEntry(l, o)
 		if e == nil {
-			return nil, fmt.Errorf("%s: missing lock entry for %s", root, queue[i])
+			return nil, fmt.Errorf("%s: missing lock entry for %s", root, queue[i].resource)
 		}
 		if seen[e.Resource] {
 			continue
 		}
 		seen[e.Resource] = true
 		for _, u := range e.Usage {
-			queue = append(queue, u.Resource)
+			queue = append(queue, usage{resource: u.Resource, parent: e})
 		}
 
 		if e.Kind == lock.KindStandard {
