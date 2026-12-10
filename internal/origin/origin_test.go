@@ -347,6 +347,7 @@ func TestLocalArchivePathRoundTrip(t *testing.T) {
 	for _, tc := range []struct{ resource, source, version string }{
 		{"file:///packages/My%20Models/drive%23%40%25%C3%A9.kpar@1.2.0", "/packages/My Models/drive#@%é.kpar", "1.2.0"},
 		{filepath.FromSlash("My Models/drive#@%é.kpar"), filepath.FromSlash("My Models/drive#@%é.kpar"), ""},
+		{"file:///packages/drive@draft.kpar", "/packages/drive@draft.kpar", ""},
 		{"./drive.kpar@1.2.0", "./drive.kpar", "1.2.0"},
 	} {
 		o, err := Parse(tc.resource)

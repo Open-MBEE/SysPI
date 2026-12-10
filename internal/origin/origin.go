@@ -571,9 +571,13 @@ func parseLocal(res, p string, fileURI bool) (*Origin, error) {
 		}
 	}
 	p, sub := cutFragment(p)
-	p, ver, err := cutVersion(res, p)
-	if err != nil {
-		return nil, err
+	var ver string
+	var err error
+	if !strings.HasSuffix(strings.ToLower(p), ".kpar") {
+		p, ver, err = cutVersion(res, p)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if fileURI {
 		p, err = url.PathUnescape(p)
