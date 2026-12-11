@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -46,7 +47,7 @@ func createPrivateDelivery(dir string) (*os.File, error) {
 			return nil, err
 		}
 		name := filepath.Join(dir, ".syspi-delivery-"+hex.EncodeToString(suffix[:]))
-		filename, err := syscall.UTF16PtrFromString(name)
+		filename, err := syscall.UTF16PtrFromString(deliveryWin32Path(name))
 		if err != nil {
 			return nil, err
 		}
@@ -60,4 +61,15 @@ func createPrivateDelivery(dir string) (*os.File, error) {
 		return os.NewFile(uintptr(handle), name), nil
 	}
 	return nil, fmt.Errorf("could not allocate a unique temporary delivery path in %s", dir)
+}
+
+// deliveryWin32Path converts an already absolute, clean path for CreateFileW.
+func deliveryWin32Path(name string) string {
+	if strings.HasPrefix(name, `\\?\`) || strings.HasPrefix(name, `\\.\`) {
+		return name
+	}
+	if strings.HasPrefix(name, `\\`) {
+		return `\\?\UNC\` + name[2:]
+	}
+	return `\\?\` + name
 }
