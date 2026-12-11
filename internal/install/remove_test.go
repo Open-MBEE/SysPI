@@ -218,7 +218,7 @@ func TestRemoveKeepsEditableSourcesInLinkedWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 			res, log := remove(t, link, Options{Offline: true}, wres)
-			if strings.Join(res.Pruned, ",") != "lib/base_2.1.0" || !strings.Contains(log, "still locked, is inside it") {
+			if strings.Join(res.Pruned, ",") != "lib/base_2.1.0" || !strings.Contains(log, "the local directory "+resource+", still locked, is inside it") {
 				t.Fatalf("pruned %v\n%s", res.Pruned, log)
 			}
 			if _, err := os.Stat(filepath.Join(dir, inner, "Gears.sysml")); err != nil {

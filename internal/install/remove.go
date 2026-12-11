@@ -128,7 +128,7 @@ func joinSorted(s []string) string {
 // only a leftover the next pruning run removes, never an inconsistency.
 func (r *resolver) prune() {
 	claimed := map[string]bool{}
-	var local []string
+	var local []editablePath
 	var unresolvedLocal string
 	for i := range r.fresh.Packages {
 		e := &r.fresh.Packages[i]
@@ -141,13 +141,13 @@ func (r *resolver) prune() {
 				dir = filepath.Join(r.opts.Root, dir)
 			}
 			// Protect both the source and any path to it inside an installed tree.
-			local = append(local, filepath.Clean(dir))
+			local = append(local, editablePath{path: filepath.Clean(dir), source: e.Source})
 			physical, err := physicalDirectory(dir)
 			if err != nil {
 				unresolvedLocal = e.Source
 				continue
 			}
-			local = append(local, physical)
+			local = append(local, editablePath{path: physical, source: e.Source})
 		}
 	}
 	for i := range r.old.Packages {
@@ -195,11 +195,16 @@ func (r *resolver) prune() {
 	sort.Strings(r.res.Pruned)
 }
 
-// localWithin names the first of the local directories that is p or lies under it.
-func localWithin(p string, local []string) string {
+type editablePath struct {
+	path   string
+	source string
+}
+
+// localWithin returns the recorded source for the first path inside p.
+func localWithin(p string, local []editablePath) string {
 	for _, l := range local {
-		if r, err := filepath.Rel(p, l); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return l
+		if r, err := filepath.Rel(p, l.path); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return l.source
 		}
 	}
 	return ""
