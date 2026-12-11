@@ -87,11 +87,14 @@ func (r *resolver) solveRegistry(req request) error {
 		if !req.constraint.Check(v) || (old != nil && !updating && old.Version == candidate.Version) {
 			continue
 		}
-		if old != nil && old.Version == candidate.Version && old.Source == candidate.Registry {
+		// A locked version keeps its digest, whichever registry now lists it.
+		if old != nil && old.Version == candidate.Version {
 			if old.SHA256 != candidate.SHA256 {
-				return fmt.Errorf("registry changed the digest of %s %s", id, candidate.Version)
+				return fmt.Errorf("registry %s lists %s %s with a digest that differs from the lock", candidate.Registry, id, candidate.Version)
 			}
-			return attempt(candidate, old)
+			if old.Source == candidate.Registry {
+				return attempt(candidate, old)
+			}
 		}
 		err := attempt(candidate, nil)
 		if updating {

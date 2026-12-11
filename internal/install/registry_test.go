@@ -285,3 +285,57 @@ func TestDeliveryRejectsOversizedRoot(t *testing.T) {
 		t.Fatal("failed delivery modified the previous output")
 	}
 }
+
+func TestUpdateRejectsLockedVersionWithAnotherDigest(t *testing.T) {
+	const power = "pkg:generic/example/power"
+	cfgDir := t.TempDir()
+	serve := func(model string) registry.Endpoint {
+		storage, dir := t.TempDir(), t.TempDir()
+		p := project.Project{Name: "power", Publisher: "example", Version: "1.0.0"}
+		mustRegistry(t, p.Write(dir))
+		mustRegistry(t, os.WriteFile(filepath.Join(dir, "Model.kerml"), []byte(model), 0600))
+		file := filepath.Join(storage, "power.kpar")
+		_, err := project.Bundle(dir, file, time.Unix(0, 0))
+		mustRegistry(t, err)
+		archive, err := project.OpenArchive(file)
+		mustRegistry(t, err)
+		entry := registry.Entry{Package: power, Version: "1.0.0", Path: "power.kpar", SHA256: archive.SHA256, Readers: []string{"reader"}}
+		mustRegistry(t, archive.Close())
+		tokens := map[string]registry.Principal{"reader": {TokenSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("test-token")))}}
+		handler, err := registry.New(storage, registry.Config{Entries: []registry.Entry{entry}, Principals: tokens})
+		mustRegistry(t, err)
+		server := httptest.NewTLSServer(handler)
+		t.Cleanup(server.Close)
+		ca := filepath.Join(cfgDir, model+".pem")
+		mustRegistry(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+		return registry.Endpoint{URL: server.URL, CA: ca, TokenEnv: "SYSPI_TEST_REGISTRY_TOKEN"}
+	}
+	configure := func(endpoints ...registry.Endpoint) {
+		config := filepath.Join(cfgDir, "registry.json")
+		data, err := json.Marshal(map[string]any{"registries": endpoints})
+		mustRegistry(t, err)
+		mustRegistry(t, os.WriteFile(config, data, 0600))
+		t.Setenv("SYSPI_REGISTRY_CONFIG", config)
+	}
+	t.Setenv("SYSPI_TEST_REGISTRY_TOKEN", "test-token")
+	trusted, other := serve("trusted"), serve("other")
+	dir := t.TempDir()
+	opts := Options{Root: dir}
+	p := project.Project{Name: "consumer", Version: "1.0.0", Usage: []project.Usage{{Resource: power}}}
+	mustRegistry(t, p.Write(dir))
+	configure(trusted)
+	_, err := Run(context.Background(), opts)
+	mustRegistry(t, err)
+	lockPath := filepath.Join(dir, project.LockFile)
+	before, err := os.ReadFile(lockPath)
+	mustRegistry(t, err)
+	configure(other, trusted)
+	if _, err := Update(context.Background(), opts, []string{power}); err == nil {
+		t.Error("update replaced a locked version with different content")
+	}
+	after, err := os.ReadFile(lockPath)
+	mustRegistry(t, err)
+	if string(before) != string(after) {
+		t.Fatal("update rewrote the digest of a locked version")
+	}
+}
