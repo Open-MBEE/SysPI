@@ -46,13 +46,34 @@ func Delivery(root, out, index string, created time.Time) error {
 		}
 	}
 
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	out, err = filepath.Abs(out)
+	if err != nil {
+		return err
+	}
+	rootKPAR := p.InstallName() + project.ArchiveExt
+	excluded := []string{rootKPAR}
+	if rel, err := filepath.Rel(root, out); err == nil && filepath.IsLocal(rel) {
+		excluded = append(excluded, filepath.ToSlash(rel))
+	}
+
 	work, err := os.MkdirTemp("", "syspi-delivery-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(work)
-	bundle := filepath.Join(work, p.InstallName()+project.ArchiveExt)
-	if _, err := project.BundleWithIndex(root, bundle, created, index); err != nil {
+	bundle := filepath.Join(work, rootKPAR)
+	if _, err := project.BundleWithIndex(root, bundle, created, index, excluded...); err != nil {
+		return err
+	}
+	verified, err := project.OpenArchive(bundle)
+	if err != nil {
+		return fmt.Errorf("verifying delivery root KPAR: %w", err)
+	}
+	if err := verified.Close(); err != nil {
 		return err
 	}
 	model, err := zip.OpenReader(bundle)
@@ -73,7 +94,7 @@ func Delivery(root, out, index string, created time.Time) error {
 			return err
 		}
 	}
-	if err := addDeliveryFile(archive, bundle, p.InstallName()+project.ArchiveExt, ""); err != nil {
+	if err := addDeliveryFile(archive, bundle, rootKPAR, verified.SHA256); err != nil {
 		return err
 	}
 	lockMember, err := archive.Create(project.LockFile)
@@ -84,12 +105,21 @@ func Delivery(root, out, index string, created time.Time) error {
 		return err
 	}
 	r := resolver{libDir: filepath.Join(root, project.LibDir)}
+	archived := make(map[string]string)
 	for _, entry := range locked.Packages {
 		if entry.Kind == lock.KindStandard {
 			continue
 		}
 		file := r.lockedArchivePath(&entry)
-		if err := addDeliveryFile(archive, file, path.Join(project.LibDir, filepath.Base(file)), entry.SHA256); err != nil {
+		name := path.Join(project.LibDir, filepath.Base(file))
+		if previous, ok := archived[name]; ok {
+			if previous != entry.SHA256 {
+				return fmt.Errorf("conflicting archive checksums for %s", name)
+			}
+			continue
+		}
+		archived[name] = entry.SHA256
+		if err := addDeliveryFile(archive, file, name, entry.SHA256); err != nil {
 			return err
 		}
 	}

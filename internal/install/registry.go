@@ -47,11 +47,13 @@ func (r *resolver) solveRegistry(req request) error {
 		return err
 	}
 	old := r.locked(id, req.constraint)
+	updating := r.updating(req.origin)
+	updateRun := r.opts.UpdateAll || len(r.opts.Update) > 0
 	var firstConflict error
-	if old != nil && !r.updating(req.origin) {
+	if old != nil && !updating {
 		err := attempt(registry.Candidate{Release: registry.Release{Version: old.Version, SHA256: old.SHA256}, Registry: old.Source}, old)
 		var conflict conflictError
-		if !errors.As(err, &conflict) || r.opts.Offline {
+		if updateRun || !errors.As(err, &conflict) || r.opts.Offline {
 			return err
 		}
 		firstConflict = err
@@ -82,7 +84,7 @@ func (r *resolver) solveRegistry(req request) error {
 	})
 	for _, candidate := range candidates {
 		v, _ := version.Parse(candidate.Version)
-		if !req.constraint.Check(v) || (old != nil && !r.updating(req.origin) && old.Version == candidate.Version) {
+		if !req.constraint.Check(v) || (old != nil && !updating && old.Version == candidate.Version) {
 			continue
 		}
 		if old != nil && old.Version == candidate.Version && old.Source == candidate.Registry {
@@ -92,7 +94,7 @@ func (r *resolver) solveRegistry(req request) error {
 			return attempt(candidate, old)
 		}
 		err := attempt(candidate, nil)
-		if r.opts.UpdateAll || len(r.opts.Update) > 0 {
+		if updating {
 			return err
 		}
 		var conflict conflictError

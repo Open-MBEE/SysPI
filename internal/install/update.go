@@ -34,7 +34,7 @@ func Outdated(ctx context.Context, opts Options, resources []string) (*Result, e
 	return Run(ctx, opts)
 }
 
-// selectUpdates turns the named resources into the repository keys the
+// selectUpdates turns the named resources into the versioned package keys the
 // resolver ignores the lock for; each must be a usage of .project.json.
 func selectUpdates(opts *Options, resources []string) error {
 	if len(resources) == 0 {
@@ -53,8 +53,8 @@ func selectUpdates(opts *Options, resources []string) error {
 		if usageIndex(proj, o.Identity()) < 0 {
 			return fmt.Errorf("%s: no usage of %s", project.ProjectFile, o.Identity())
 		}
-		if o.Kind != origin.VCS {
-			return fmt.Errorf("%s: %s is not a repository; it has no versions to choose from, and its usage names what it is", project.ProjectFile, o.Identity())
+		if o.Kind != origin.VCS && o.Kind != origin.Registry {
+			return fmt.Errorf("%s: %s is not a repository or registry package; it has no versions to choose from, and its usage names what it is", project.ProjectFile, o.Identity())
 		}
 		opts.Update = append(opts.Update, o.Key())
 	}

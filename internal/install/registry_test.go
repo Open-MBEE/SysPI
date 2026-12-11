@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,13 +106,38 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 	if string(locked) != string(replay) {
 		t.Fatal("lock changed during replay")
 	}
-	delivery := filepath.Join(t.TempDir(), "delivery.zip")
-	mustRegistry(t, Delivery(root, delivery, "", time.Unix(0, 0)))
+	// A direct HTTPS alias and the registry identity refer to the same archive.
+	alias := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(storage, "drive.kpar"))
+	}))
+	defer alias.Close()
+	p.Usage = append(p.Usage, project.Usage{Resource: alias.URL + "/drive.kpar"})
+	mustRegistry(t, p.Write(root))
+	_, err = Run(context.Background(), Options{Root: root, HTTP: alias.Client()})
+	mustRegistry(t, err)
+	created := time.Unix(0, 0)
+	_, err = project.Bundle(root, filepath.Join(root, p.InstallName()+project.ArchiveExt), created)
+	mustRegistry(t, err)
+	delivery := filepath.Join(root, "delivery.zip")
+	mustRegistry(t, Delivery(root, delivery, "", created))
+	first, err := os.ReadFile(delivery)
+	mustRegistry(t, err)
+	mustRegistry(t, Delivery(root, delivery, "", created))
+	secondDelivery, err := os.ReadFile(delivery)
+	mustRegistry(t, err)
+	if string(first) != string(secondDelivery) {
+		t.Fatal("repeated export changed the delivery ZIP")
+	}
 	archive, err := zip.OpenReader(delivery)
 	mustRegistry(t, err)
 	defer archive.Close()
 	unpacked := t.TempDir()
+	seen := make(map[string]bool)
 	for _, member := range archive.File {
+		if seen[member.Name] || member.Name == "delivery.zip" {
+			t.Fatalf("unexpected delivery member: %s", member.Name)
+		}
+		seen[member.Name] = true
 		if !filepath.IsLocal(filepath.FromSlash(member.Name)) {
 			t.Fatalf("unsafe delivery member: %s", member.Name)
 		}
@@ -124,9 +150,17 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(unpacked, "consumer_1.0.0.kpar")); err != nil {
 		t.Fatal(err)
 	}
+	rootArchive, err := project.OpenArchive(filepath.Join(unpacked, "consumer_1.0.0.kpar"))
+	mustRegistry(t, err)
+	for _, name := range rootArchive.Members {
+		if name == "delivery.zip" || name == "consumer_1.0.0.kpar" {
+			t.Fatalf("previous output embedded in root KPAR: %s", name)
+		}
+	}
+	mustRegistry(t, rootArchive.Close())
 	issues, count, err := Verify(unpacked)
 	mustRegistry(t, err)
-	if count != 2 || len(issues) != 0 {
+	if count != 3 || len(issues) != 0 {
 		t.Fatalf("unpacked delivery: %d releases, issues %v", count, issues)
 	}
 	for route, want := range map[string]int{"versions?package=pkg:generic/example/drive": 200, "archive?package=pkg:generic/example/drive&version=1.2.3": 404} {
@@ -153,5 +187,101 @@ func mustRegistry(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTargetedRegistryUpdateAndPreview(t *testing.T) {
+	const drive = "pkg:generic/example/drive"
+	const power = "pkg:generic/example/power"
+	const core = "pkg:generic/example/core"
+	storage := t.TempDir()
+	var entries []registry.Entry
+	add := func(name, ver, dependency, constraint string) {
+		dir := t.TempDir()
+		p := project.Project{Name: name, Publisher: "example", Version: ver}
+		if dependency != "" {
+			p.Usage = []project.Usage{{Resource: dependency, VersionConstraint: constraint}}
+		}
+		mustRegistry(t, p.Write(dir))
+		filename := name + "-" + ver + ".kpar"
+		file := filepath.Join(storage, filename)
+		_, err := project.Bundle(dir, file, time.Unix(0, 0))
+		mustRegistry(t, err)
+		archive, err := project.OpenArchive(file)
+		mustRegistry(t, err)
+		entries = append(entries, registry.Entry{Package: "pkg:generic/example/" + name, Version: ver, Path: filename, SHA256: archive.SHA256, Readers: []string{"reader"}})
+		mustRegistry(t, archive.Close())
+	}
+	add("core", "1.0.0", "", "")
+	add("core", "2.0.0", "", "")
+	add("drive", "1.0.0", "", "")
+	add("drive", "2.0.0", power, ">=1.0.0")
+	add("power", "1.0.0", core, "=1.0.0")
+	add("power", "2.0.0", core, "=2.0.0")
+	tokens := map[string]registry.Principal{"reader": {TokenSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("test-token")))}}
+	handler, err := registry.New(storage, registry.Config{Entries: entries, Principals: tokens})
+	mustRegistry(t, err)
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	cfgDir := t.TempDir()
+	ca := filepath.Join(cfgDir, "ca.pem")
+	mustRegistry(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	config := filepath.Join(cfgDir, "registry.json")
+	data, err := json.Marshal(map[string]any{"registries": []registry.Endpoint{{URL: server.URL, CA: ca, TokenEnv: "SYSPI_TEST_REGISTRY_TOKEN"}}})
+	mustRegistry(t, err)
+	mustRegistry(t, os.WriteFile(config, data, 0600))
+	t.Setenv("SYSPI_REGISTRY_CONFIG", config)
+	t.Setenv("SYSPI_TEST_REGISTRY_TOKEN", "test-token")
+	dir := t.TempDir()
+	opts := Options{Root: dir}
+	p := project.Project{Name: "consumer", Version: "1.0.0", Usage: []project.Usage{
+		{Resource: drive, VersionConstraint: "=1.0.0"},
+		{Resource: core, VersionConstraint: "=1.0.0"},
+	}}
+	mustRegistry(t, p.Write(dir))
+	_, err = Run(context.Background(), opts)
+	mustRegistry(t, err)
+	lockPath := filepath.Join(dir, project.LockFile)
+	before, err := os.ReadFile(lockPath)
+	mustRegistry(t, err)
+	p.Usage[0].VersionConstraint = ">=1.0.0"
+	mustRegistry(t, p.Write(dir))
+	preview, err := Outdated(context.Background(), opts, []string{drive})
+	mustRegistry(t, err)
+	after, err := os.ReadFile(lockPath)
+	mustRegistry(t, err)
+	if string(before) != string(after) {
+		t.Fatal("outdated rewrote the installed lock")
+	}
+	updated, err := Update(context.Background(), opts, []string{drive})
+	mustRegistry(t, err)
+	for _, result := range []*Result{preview, updated} {
+		got := map[string]string{}
+		for _, change := range result.Changes {
+			got[change.Resource] = change.To
+		}
+		if len(got) != 2 || got[drive] != "2.0.0" || got[power] != "1.0.0" {
+			t.Fatalf("changes = %v, want drive 2.0.0 and power 1.0.0", got)
+		}
+	}
+}
+
+func TestDeliveryRejectsOversizedRoot(t *testing.T) {
+	root := t.TempDir()
+	p := project.Project{Name: "consumer", Version: "1.0.0"}
+	mustRegistry(t, p.Write(root))
+	oversized := filepath.Join(root, "payload")
+	mustRegistry(t, os.WriteFile(oversized, nil, 0600))
+	mustRegistry(t, os.Truncate(oversized, project.MaxArchiveSize+1))
+	dest := filepath.Join(root, "delivery.zip")
+	mustRegistry(t, os.WriteFile(dest, []byte("previous delivery"), 0600))
+	err := Delivery(root, dest, "", time.Unix(0, 0))
+	if err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Fatalf("delivery error = %v, want archive size limit", err)
+	}
+	preserved, err := os.ReadFile(dest)
+	mustRegistry(t, err)
+	if string(preserved) != "previous delivery" {
+		t.Fatal("failed delivery modified the previous output")
 	}
 }
