@@ -131,6 +131,10 @@ func Delivery(root, out, index string, created time.Time) error {
 	if err := archive.Close(); err != nil {
 		return err
 	}
+	// CreateTemp is owner-only; publish the ZIP with the mode the lock uses.
+	if err := tmp.Chmod(0o644); err != nil {
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
