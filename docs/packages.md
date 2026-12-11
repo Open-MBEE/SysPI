@@ -41,7 +41,9 @@ it, and the same two forms name a local `.kpar` or project directory (`file:///C
 Percent-encode filename characters such as spaces, `#`, and `@` in archive and directory
 file URLs. A native path ending in `.kpar` is a literal filename. To pin an archive version,
 append `@<version>` after the extension or pass a separate version constraint to `add`.
-Relative local usages declared by an editable project resolve from that project's directory.
+In a file URL, encode a literal `@` as `%40` when the filename could be read as a version pin.
+Relative local usages declared by an editable project resolve from its physical directory,
+including when it is reached through a symlink.
 For portable archives, use hosted dependency resources so install can resolve them on another machine.
 On other systems `/C:/path` is an ordinary directory named `C:`. The version-free identity (`vcs_url` without `@<version>`)
 is what the lock records as `resource`; what the VCS executable is given is kept as `source`

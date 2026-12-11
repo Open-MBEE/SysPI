@@ -49,7 +49,7 @@ func DependencyModels(root string) ([]ModelSource, error) {
 	staged := make(map[string]bool)
 	var sources []ModelSource
 	for i := 0; i < len(queue); i++ {
-		o, err := usageOrigin(queue[i].resource, queue[i].parent)
+		o, err := usageOrigin(root, queue[i].resource, queue[i].parent)
 		if err != nil {
 			return nil, err
 		}
@@ -73,6 +73,10 @@ func DependencyModels(root string) ([]ModelSource, error) {
 			dir = e.Source
 			if !filepath.IsAbs(dir) {
 				dir = filepath.Join(root, filepath.FromSlash(dir))
+			}
+			dir, err = physicalDirectory(dir)
+			if err != nil {
+				return nil, fmt.Errorf("resolve editable project %q: %w", e.Source, err)
 			}
 		}
 		dir = filepath.Clean(dir)

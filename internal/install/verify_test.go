@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +275,40 @@ func TestEditableProjectResolvesSiblingUsage(t *testing.T) {
 		t.Fatalf("Verify: %v, %v", ds, err)
 	}
 	if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 {
+		t.Fatalf("DependencyModels: %v, %v", sources, err)
+	}
+}
+
+func TestSymlinkedEditableProjectResolvesPhysicalSibling(t *testing.T) {
+	dir := consumer(t, project.Usage{Resource: "links/drive"})
+	write(t, dir, "projects/drive/.project.json", `{"name":"drive","version":"1.0.0","usage":[{"resource":"../power"}]}`)
+	write(t, dir, "projects/power/.project.json", `{"name":"power","version":"1.0.0"}`)
+	write(t, dir, "projects/power/Power.sysml", "package PhysicalPower;\n")
+	write(t, dir, "links/power/.project.json", `{"name":"power","version":"2.0.0"}`)
+	write(t, dir, "links/power/Power.sysml", "package WrongPower;\n")
+	target := filepath.Join(dir, "projects", "drive")
+	link := filepath.Join(dir, "links", "drive")
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("create directory junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	run(t, dir, Options{})
+	l, ok, err := lock.Read(dir, project.LockFile)
+	if err != nil || !ok {
+		t.Fatalf("read lock: %v", err)
+	}
+	if e := l.Find("projects/power"); e == nil || e.Version != "1.0.0" || l.Find("links/power") != nil {
+		t.Fatalf("wrong sibling locked: %+v", l.Packages)
+	}
+	run(t, dir, Options{Offline: true})
+	if ds, _, err := Verify(dir); err != nil || len(ds) != 0 {
+		t.Fatalf("Verify: %v, %v", ds, err)
+	}
+	if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 ||
+		!strings.Contains(string(sources[0].Data), "PhysicalPower") {
 		t.Fatalf("DependencyModels: %v, %v", sources, err)
 	}
 }

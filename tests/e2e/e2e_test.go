@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -723,6 +724,13 @@ func TestAddLocalArchiveVersion(t *testing.T) {
 	}
 	if out, err := shErr(consumer, nil, bin, "add", "--", archive+"@9.0.0"); err == nil || !strings.Contains(out, "9.0.0") {
 		t.Fatalf("add accepted a mismatched version: %v %s", err, out)
+	}
+	// A file at the ambiguous literal path must not hide a mismatched pin.
+	const pin = "@1.2.0-rc.kpar"
+	sh(t, root, bin, "bundle", "-o", archive+pin, library)
+	resource := (&neturl.URL{Scheme: "file", Path: origin.FileURIPath(archive)}).String() + pin
+	if out, err := shErr(consumer, nil, bin, "add", "--", resource); err == nil || !strings.Contains(out, "wants 1.2.0-rc.kpar") {
+		t.Fatalf("add did not enforce the file URL pin: %v %s", err, out)
 	}
 	after, err := os.ReadFile(manifest)
 	if err != nil || !bytes.Equal(before, after) {

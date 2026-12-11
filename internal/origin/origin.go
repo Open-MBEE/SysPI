@@ -573,7 +573,18 @@ func parseLocal(res, p string, fileURI bool) (*Origin, error) {
 	p, sub := cutFragment(p)
 	var ver string
 	var err error
-	if !strings.HasSuffix(strings.ToLower(p), ".kpar") {
+	// A file URI can disambiguate a literal @ by percent-encoding it.
+	// Give a valid pin after an archive name precedence over a .kpar suffix.
+	archiveName := strings.HasSuffix(strings.ToLower(p), ".kpar")
+	pinnedArchive := false
+	if fileURI && archiveName {
+		if at := strings.LastIndexByte(p, '@'); at >= 0 {
+			name, decodeErr := url.PathUnescape(p[:at])
+			_, pinErr := version.Parse(p[at+1:])
+			pinnedArchive = decodeErr == nil && pinErr == nil && strings.HasSuffix(strings.ToLower(name), ".kpar")
+		}
+	}
+	if !archiveName || pinnedArchive {
 		p, ver, err = cutVersion(res, p)
 		if err != nil {
 			return nil, err
