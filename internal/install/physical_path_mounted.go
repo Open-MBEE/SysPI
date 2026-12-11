@@ -14,7 +14,6 @@ const maxLinkHops = 255
 // resolveMounted resolves the symbolic links of an absolute path whose leading directories
 // the host may not expose, as above a WASI preopen: those are kept as they are named.
 func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readlink func(string) (string, error)) (string, error) {
-	path = filepath.Clean(path)
 	volume := filepath.VolumeName(path)
 	root := volume + string(filepath.Separator)
 	pending := splitPath(strings.TrimPrefix(path, root))
@@ -49,9 +48,9 @@ func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readli
 		}
 		if filepath.IsAbs(target) {
 			resolved = root
-			target = strings.TrimPrefix(filepath.Clean(target), filepath.VolumeName(target)+string(filepath.Separator))
+			target = strings.TrimPrefix(target, filepath.VolumeName(target))
 		}
-		pending = append(splitPath(filepath.Clean(target)), pending...)
+		pending = append(splitPath(target), pending...)
 	}
 	return resolved, nil
 }

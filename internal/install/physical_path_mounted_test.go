@@ -27,8 +27,24 @@ func TestResolveMountedMatchesEvalSymlinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join("..", "relative", "project"), filepath.Join(root, "real", "up")); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"real/project", "relative/project", "absolute/project", "relative/up", "absolute/up/../project"} {
-		path := filepath.Join(root, filepath.FromSlash(name))
+	// A link target's ".." applies to what the link before it names, not to its spelling.
+	if err := os.MkdirAll(filepath.Join(root, "other", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "other", "project"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "project"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("other", "sub"), filepath.Join(root, "deep")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("deep", ".."), filepath.Join(root, "jump")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"real/project", "relative/project", "absolute/project", "relative/up", "absolute/up/../project", "jump/project", "deep/../project"} {
+		path := root + string(filepath.Separator) + filepath.FromSlash(name)
 		want, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			t.Fatal(err)
