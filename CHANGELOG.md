@@ -4,6 +4,21 @@ All notable changes to SysPI are recorded here, in [Keep a Changelog](https://ke
 form; SysPI follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and each release's tag
 equals its version, as `.project.json` requires of the packages it installs.
 
+## 0.3.1 - 2026-12-11
+
+### Fixed
+
+- `syspi dependency-sources` reads dependency models in place instead of staging them in a
+  temporary directory: the WASI build no longer needs a writable temporary directory, and two
+  archive members whose paths differ only by case keep their own text on a case-insensitive
+  filesystem. It also takes `-offline` and `-q`, as every project command does.
+- `syspi bundle` without `-index` no longer indexes the name of a connector end as a root
+  declaration: in a `.kerml` file, `connector e1 references a to e2 references b;` and the same
+  form of `succession` and `binding` declare no name of their own.
+- Decode file URLs for local packages, preserve local KPAR version pins, and resolve relative usages from their declaring editable project.
+- Keep installed trees that still contain editable dependencies, including when a linked path names the source.
+- Continue pruning unused archives when an editable directory cannot be resolved.
+
 ## 0.3.0 - 2026-11-30
 
 ### Added
