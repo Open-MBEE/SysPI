@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Open-MBEE/SysPI/internal/lock"
 	"github.com/Open-MBEE/SysPI/internal/project"
@@ -51,7 +52,12 @@ func DependencyModels(root string) ([]ModelSource, error) {
 	}
 	seen := make(map[string]bool)
 	staged := make(map[string]bool)
-	var sources []ModelSource
+	type export struct {
+		dir, prefix string
+		editable    bool
+		models      []project.TextModel
+	}
+	var exports []export
 	for i := 0; i < len(queue); i++ {
 		o, err := usageOrigin(root, queue[i].resource, queue[i].parent)
 		if err != nil {
@@ -98,8 +104,25 @@ func DependencyModels(root string) ([]ModelSource, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range models {
-			sources = append(sources, ModelSource{Path: prefix + m.Name, Data: m.Data})
+		exports = append(exports, export{dir: dir, prefix: prefix, editable: e.Kind == lock.KindLocal, models: models})
+	}
+
+	// An editable project inside another is exported once, as itself.
+	sep := string(filepath.Separator)
+	var sources []ModelSource
+	for _, outer := range exports {
+		for _, m := range outer.models {
+			file := filepath.Join(outer.dir, filepath.FromSlash(m.Name))
+			nested := false
+			for _, inner := range exports {
+				if outer.editable && inner.editable && strings.HasPrefix(inner.dir, outer.dir+sep) && strings.HasPrefix(file, inner.dir+sep) {
+					nested = true
+					break
+				}
+			}
+			if !nested {
+				sources = append(sources, ModelSource{Path: outer.prefix + m.Name, Data: m.Data})
+			}
 		}
 	}
 	return sources, nil

@@ -45,6 +45,29 @@ func TestDependencySourcesVerifyLocalGraph(t *testing.T) {
 	}
 }
 
+func TestDependencySourcesExportNestedEditableOnce(t *testing.T) {
+	bin := syspiBinary(t)
+	root, parent := t.TempDir(), t.TempDir()
+	write(t, parent, filepath.Join("child", project.ProjectFile), `{"name":"child","version":"1.0.0"}`)
+	write(t, parent, filepath.Join("child", "Child.sysml"), "package Child;\n")
+	write(t, parent, project.ProjectFile, `{"name":"parent","version":"1.0.0","usage":[{"resource":"./child"}]}`)
+	write(t, parent, "Parent.sysml", "package Parent;\n")
+	write(t, root, project.ProjectFile, fmt.Sprintf(`{"name":"app","version":"1.0.0","usage":[{"resource":%q}]}`, filepath.ToSlash(parent)))
+	sh(t, root, bin, "install")
+	var sources []struct{ Path, Text string }
+	if err := json.Unmarshal([]byte(sh(t, root, bin, "dependency-sources")), &sources); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, source := range sources {
+		got[source.Text]++
+	}
+	want := map[string]int{"package Child;\n": 1, "package Parent;\n": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sources = %v, want each model once: %v", sources, want)
+	}
+}
+
 func TestExampleKPARs(t *testing.T) {
 	root := filepath.Join("..", "..", "examples", "kpar")
 	for _, builder := range []string{"syspi", "sysand"} {
