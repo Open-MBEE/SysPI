@@ -192,3 +192,40 @@ func TestRemoveKeepsWhatPruneMustNotTouch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRemoveKeepsEditableSourcesInLinkedWorkspace(t *testing.T) {
+	widgets, _ := fixture(t)
+	wres := "git+file://" + filepath.ToSlash(widgets)
+	for _, kind := range []string{"linked absolute", "project relative"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := consumer(t, project.Usage{Resource: wres, VersionConstraint: "~1.1.0"})
+			link := filepath.Join(t.TempDir(), "linked")
+			linkDirectory(t, link, dir)
+			run(t, link, Options{})
+
+			inner := filepath.Join("lib", "acme-widgets_1.1.0", "packages", "gears")
+			resource := filepath.ToSlash(inner)
+			if kind == "linked absolute" {
+				resource = filepath.Join(link, inner)
+			}
+			p, err := project.ReadProject(link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Usage = append(p.Usage, project.Usage{Resource: resource})
+			if err := p.Write(link); err != nil {
+				t.Fatal(err)
+			}
+			res, log := remove(t, link, Options{Offline: true}, wres)
+			if strings.Join(res.Pruned, ",") != "lib/base_2.1.0" || !strings.Contains(log, "still locked, is inside it") {
+				t.Fatalf("pruned %v\n%s", res.Pruned, log)
+			}
+			if _, err := os.Stat(filepath.Join(dir, inner, "Gears.sysml")); err != nil {
+				t.Fatal(err)
+			}
+			if ds, _, err := Verify(link); err != nil || len(ds) != 0 {
+				t.Fatalf("Verify: %v, %v", ds, err)
+			}
+		})
+	}
+}

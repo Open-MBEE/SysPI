@@ -135,9 +135,17 @@ func (r *resolver) prune() {
 			claimed[p] = true
 		}
 		if e.Kind == lock.KindLocal {
-			if abs, err := filepath.Abs(e.Source); err == nil {
-				local = append(local, abs)
+			dir := e.Source
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(r.opts.Root, dir)
 			}
+			physical, err := physicalDirectory(dir)
+			if err != nil {
+				r.logf("skipped pruning: cannot resolve the still-locked local directory %s: %v", e.Source, err)
+				return
+			}
+			// Protect both the source and any path to it inside an installed tree.
+			local = append(local, filepath.Clean(dir), physical)
 		}
 	}
 	for i := range r.old.Packages {
@@ -153,7 +161,16 @@ func (r *resolver) prune() {
 			r.logf("kept %s: its contents differ from the lock entry that installed it", rel(r.opts.Root, p))
 			continue
 		}
-		if by := localWithin(p, local); by != "" {
+		by := localWithin(p, local)
+		if by == "" && len(local) > 0 && e.Kind == lock.KindVCS {
+			physical, err := physicalDirectory(p)
+			if err != nil {
+				r.logf("kept %s: cannot resolve installed directory: %v", rel(r.opts.Root, p), err)
+				continue
+			}
+			by = localWithin(physical, local)
+		}
+		if by != "" {
 			r.logf("kept %s: the local directory %s, still locked, is inside it", rel(r.opts.Root, p), by)
 			continue
 		}
