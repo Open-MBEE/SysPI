@@ -70,6 +70,23 @@ func TestDependencySourcesExportNestedEditableOnce(t *testing.T) {
 	}
 }
 
+func TestDependencySourcesExportNestedEditableOnceInAnotherCase(t *testing.T) {
+	bin := syspiBinary(t)
+	root, parent := t.TempDir(), t.TempDir()
+	write(t, parent, filepath.Join("child", project.ProjectFile), `{"name":"child","version":"1.0.0"}`)
+	write(t, parent, filepath.Join("child", "Child.sysml"), "package Child;\n")
+	if _, err := os.Stat(filepath.Join(parent, "CHILD")); err != nil {
+		t.Skip("the filesystem is case-sensitive")
+	}
+	write(t, parent, project.ProjectFile, `{"name":"parent","version":"1.0.0","usage":[{"resource":"./CHILD"}]}`)
+	write(t, root, project.ProjectFile, fmt.Sprintf(`{"name":"app","version":"1.0.0","usage":[{"resource":%q}]}`, filepath.ToSlash(parent)))
+	sh(t, root, bin, "install")
+	exported := sh(t, root, bin, "dependency-sources")
+	if n := strings.Count(exported, "package Child;"); n != 1 {
+		t.Fatalf("child model exported %d times: %s", n, exported)
+	}
+}
+
 func TestExampleKPARs(t *testing.T) {
 	root := filepath.Join("..", "..", "examples", "kpar")
 	for _, builder := range []string{"syspi", "sysand"} {

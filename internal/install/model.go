@@ -108,28 +108,39 @@ func DependencyModels(root string) ([]ModelSource, error) {
 	}
 
 	// A model that an editable project inside another one exports is not exported by the outer too.
-	sep := string(filepath.Separator)
-	exportedBy := func(inner export, file string) bool {
-		rel, inside := strings.CutPrefix(file, inner.dir+sep)
-		if !inside {
+	// Directories are compared as files, so a usage spelled in another case still matches.
+	directories := make(map[string]os.FileInfo)
+	directory := func(dir string) os.FileInfo {
+		info, ok := directories[dir]
+		if !ok {
+			info, _ = os.Stat(dir)
+			directories[dir] = info
+		}
+		return info
+	}
+	exportedBy := func(inner export, dir os.FileInfo, name string) bool {
+		if !inner.editable || !os.SameFile(dir, directory(inner.dir)) {
 			return false
 		}
 		for _, m := range inner.models {
-			if m.Name == filepath.ToSlash(rel) {
+			if m.Name == name {
 				return true
 			}
 		}
 		return false
 	}
 	var sources []ModelSource
-	for _, outer := range exports {
+	for o, outer := range exports {
 		for _, m := range outer.models {
-			file := filepath.Join(outer.dir, filepath.FromSlash(m.Name))
 			nested := false
-			for _, inner := range exports {
-				if outer.editable && inner.editable && strings.HasPrefix(inner.dir, outer.dir+sep) && exportedBy(inner, file) {
-					nested = true
-					break
+			parts := strings.Split(m.Name, "/")
+			for depth := 1; outer.editable && !nested && depth < len(parts); depth++ {
+				dir := directory(filepath.Join(outer.dir, filepath.Join(parts[:depth]...)))
+				for i, inner := range exports {
+					if i != o && dir != nil && exportedBy(inner, dir, strings.Join(parts[depth:], "/")) {
+						nested = true
+						break
+					}
 				}
 			}
 			if !nested {
