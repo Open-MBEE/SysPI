@@ -51,6 +51,8 @@ func TestDependencySourcesExportNestedEditableOnce(t *testing.T) {
 	write(t, parent, filepath.Join("child", project.ProjectFile), `{"name":"child","version":"1.0.0"}`)
 	write(t, parent, filepath.Join("child", "Child.sysml"), "package Child;\n")
 	write(t, parent, project.ProjectFile, `{"name":"parent","version":"1.0.0","usage":[{"resource":"./child"}]}`)
+	// The child does not export its own lib/, so the parent still does.
+	write(t, parent, filepath.Join("child", project.LibDir, "Kept.sysml"), "package Kept;\n")
 	write(t, parent, "Parent.sysml", "package Parent;\n")
 	write(t, root, project.ProjectFile, fmt.Sprintf(`{"name":"app","version":"1.0.0","usage":[{"resource":%q}]}`, filepath.ToSlash(parent)))
 	sh(t, root, bin, "install")
@@ -62,7 +64,7 @@ func TestDependencySourcesExportNestedEditableOnce(t *testing.T) {
 	for _, source := range sources {
 		got[source.Text]++
 	}
-	want := map[string]int{"package Child;\n": 1, "package Parent;\n": 1}
+	want := map[string]int{"package Child;\n": 1, "package Parent;\n": 1, "package Kept;\n": 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sources = %v, want each model once: %v", sources, want)
 	}

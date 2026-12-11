@@ -107,15 +107,27 @@ func DependencyModels(root string) ([]ModelSource, error) {
 		exports = append(exports, export{dir: dir, prefix: prefix, editable: e.Kind == lock.KindLocal, models: models})
 	}
 
-	// An editable project inside another is exported once, as itself.
+	// A model that an editable project inside another one exports is not exported by the outer too.
 	sep := string(filepath.Separator)
+	exportedBy := func(inner export, file string) bool {
+		rel, inside := strings.CutPrefix(file, inner.dir+sep)
+		if !inside {
+			return false
+		}
+		for _, m := range inner.models {
+			if m.Name == filepath.ToSlash(rel) {
+				return true
+			}
+		}
+		return false
+	}
 	var sources []ModelSource
 	for _, outer := range exports {
 		for _, m := range outer.models {
 			file := filepath.Join(outer.dir, filepath.FromSlash(m.Name))
 			nested := false
 			for _, inner := range exports {
-				if outer.editable && inner.editable && strings.HasPrefix(inner.dir, outer.dir+sep) && strings.HasPrefix(file, inner.dir+sep) {
+				if outer.editable && inner.editable && strings.HasPrefix(inner.dir, outer.dir+sep) && exportedBy(inner, file) {
 					nested = true
 					break
 				}
