@@ -19,6 +19,10 @@ type ModelSource struct {
 
 // DependencyModels reads verified textual sources from the project's lock closure.
 func DependencyModels(root string) ([]ModelSource, error) {
+	root, err := projectRoot(root)
+	if err != nil {
+		return nil, err
+	}
 	p, err := project.ReadProject(root)
 	if err != nil {
 		return nil, err

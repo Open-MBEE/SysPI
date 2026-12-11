@@ -138,12 +138,21 @@ type staged struct{ src, dst string }
 
 type slot struct{ resource, sha256 string }
 
+// projectRoot returns the shared base for lock paths and filesystem access.
+func projectRoot(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return physicalDirectory(abs)
+}
+
 // Run resolves, locks and installs the project at opts.Root.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.Log == nil {
 		opts.Log = io.Discard
 	}
-	root, err := filepath.Abs(opts.Root)
+	root, err := projectRoot(opts.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -274,14 +283,6 @@ func usageOrigin(root, resource string, parent *lock.Entry) (*origin.Origin, err
 		base := parent.Source
 		relative := !filepath.IsAbs(base)
 		if relative {
-			root, err = filepath.Abs(root)
-			if err != nil {
-				return nil, err
-			}
-			root, err = physicalDirectory(root)
-			if err != nil {
-				return nil, err
-			}
 			base = filepath.Join(root, base)
 		}
 		base, err = physicalDirectory(base)

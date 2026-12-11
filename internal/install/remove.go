@@ -22,7 +22,7 @@ import (
 // no remaining package of the closure needs. A failing run leaves
 // .project.json, the lock and lib/ as they were.
 func Remove(ctx context.Context, opts Options, resources []string) (*Result, error) {
-	root, err := filepath.Abs(opts.Root)
+	root, err := projectRoot(opts.Root)
 	if err != nil {
 		return nil, err
 	}

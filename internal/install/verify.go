@@ -43,6 +43,10 @@ func (d *Discrepancy) String() string {
 // declares. It returns every discrepancy, in resource order, and the number
 // of lock entries checked.
 func Verify(root string) ([]Discrepancy, int, error) {
+	root, err := projectRoot(root)
+	if err != nil {
+		return nil, 0, err
+	}
 	proj, err := project.ReadProject(root)
 	if err != nil {
 		return nil, 0, err
