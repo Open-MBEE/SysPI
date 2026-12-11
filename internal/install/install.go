@@ -24,6 +24,7 @@ import (
 	"github.com/Open-MBEE/SysPI/internal/netrc"
 	"github.com/Open-MBEE/SysPI/internal/origin"
 	"github.com/Open-MBEE/SysPI/internal/project"
+	"github.com/Open-MBEE/SysPI/internal/registry"
 	"github.com/Open-MBEE/SysPI/internal/vcs"
 	"github.com/Open-MBEE/SysPI/internal/version"
 )
@@ -114,6 +115,7 @@ type resolver struct {
 	log            bytes.Buffer
 	tags           map[repository][]vcs.Version
 	lockCandidates map[repositoryTag]verifiedCandidate
+	registries     *registry.Client
 }
 
 // httpClient builds the credential-carrying client on first use, so an
