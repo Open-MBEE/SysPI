@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -701,4 +702,40 @@ func TestHostedArchive(t *testing.T) {
 	if lk2, _ := os.ReadFile(filepath.Join(app, ".project.lock.json")); !bytes.Equal(lk, lk2) {
 		t.Fatalf("lock changed offline:\n%s\n%s", lk, lk2)
 	}
+}
+
+func TestAddLocalArchiveVersion(t *testing.T) {
+	bin := syspiBinary(t)
+	root := t.TempDir()
+	library, consumer := filepath.Join(root, "library"), filepath.Join(root, "consumer")
+	for _, dir := range []string{library, consumer} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sh(t, library, bin, "init", "-publisher", "acme", "-name", "drive", "-version", "1.2.0")
+	archive := filepath.Join(root, "drive #@%.kpar")
+	sh(t, root, bin, "bundle", "-o", archive, library)
+	sh(t, consumer, bin, "init")
+	manifest := filepath.Join(consumer, project.ProjectFile)
+	before, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := shErr(consumer, nil, bin, "add", "--", archive+"@9.0.0"); err == nil || !strings.Contains(out, "9.0.0") {
+		t.Fatalf("add accepted a mismatched version: %v %s", err, out)
+	}
+	// A file at the ambiguous literal path must not hide a mismatched pin.
+	const pin = "@1.2.0-rc.kpar"
+	sh(t, root, bin, "bundle", "-o", archive+pin, library)
+	resource := (&neturl.URL{Scheme: "file", Path: origin.FileURIPath(archive)}).String() + pin
+	if out, err := shErr(consumer, nil, bin, "add", "--", resource); err == nil || !strings.Contains(out, "wants 1.2.0-rc.kpar") {
+		t.Fatalf("add did not enforce the file URL pin: %v %s", err, out)
+	}
+	after, err := os.ReadFile(manifest)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("failed add changed the manifest: %v", err)
+	}
+	sh(t, consumer, bin, "add", "--", archive+"@1.2.0")
+	sh(t, consumer, bin, "verify")
 }

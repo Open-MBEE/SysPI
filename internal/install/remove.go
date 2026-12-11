@@ -22,7 +22,7 @@ import (
 // no remaining package of the closure needs. A failing run leaves
 // .project.json, the lock and lib/ as they were.
 func Remove(ctx context.Context, opts Options, resources []string) (*Result, error) {
-	root, err := filepath.Abs(opts.Root)
+	root, err := projectRoot(opts.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -128,16 +128,26 @@ func joinSorted(s []string) string {
 // only a leftover the next pruning run removes, never an inconsistency.
 func (r *resolver) prune() {
 	claimed := map[string]bool{}
-	var local []string
+	var local []editablePath
+	var unresolvedLocal string
 	for i := range r.fresh.Packages {
 		e := &r.fresh.Packages[i]
 		if p := libPath(r.libDir, e); p != "" {
 			claimed[p] = true
 		}
 		if e.Kind == lock.KindLocal {
-			if abs, err := filepath.Abs(e.Source); err == nil {
-				local = append(local, abs)
+			dir := e.Source
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(r.opts.Root, dir)
 			}
+			// Protect both the source and any path to it inside an installed tree.
+			local = append(local, editablePath{path: filepath.Clean(dir), source: e.Source})
+			physical, err := physicalDirectory(dir)
+			if err != nil {
+				unresolvedLocal = e.Source
+				continue
+			}
+			local = append(local, editablePath{path: physical, source: e.Source})
 		}
 	}
 	for i := range r.old.Packages {
@@ -153,7 +163,21 @@ func (r *resolver) prune() {
 			r.logf("kept %s: its contents differ from the lock entry that installed it", rel(r.opts.Root, p))
 			continue
 		}
-		if by := localWithin(p, local); by != "" {
+		// An unresolved editable might point into a tree, but cannot be inside an archive.
+		if unresolvedLocal != "" && e.Kind == lock.KindVCS {
+			r.logf("kept %s: cannot resolve the still-locked local directory %s", rel(r.opts.Root, p), unresolvedLocal)
+			continue
+		}
+		by := localWithin(p, local)
+		if by == "" && len(local) > 0 && e.Kind == lock.KindVCS {
+			physical, err := physicalDirectory(p)
+			if err != nil {
+				r.logf("kept %s: cannot resolve installed directory: %v", rel(r.opts.Root, p), err)
+				continue
+			}
+			by = localWithin(physical, local)
+		}
+		if by != "" {
 			r.logf("kept %s: the local directory %s, still locked, is inside it", rel(r.opts.Root, p), by)
 			continue
 		}
@@ -171,11 +195,16 @@ func (r *resolver) prune() {
 	sort.Strings(r.res.Pruned)
 }
 
-// localWithin names the first of the local directories that is p or lies under it.
-func localWithin(p string, local []string) string {
+type editablePath struct {
+	path   string
+	source string
+}
+
+// localWithin returns the recorded source for the first path inside p.
+func localWithin(p string, local []editablePath) string {
 	for _, l := range local {
-		if r, err := filepath.Rel(p, l); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return l
+		if r, err := filepath.Rel(p, l.path); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return l.source
 		}
 	}
 	return ""

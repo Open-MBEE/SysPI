@@ -31,6 +31,9 @@ type notation struct {
 	declaring map[string]bool
 	// leading keywords are followed by a reference unless a declaring keyword comes next.
 	leading map[string]bool
+	// endSeparators give, per connector keyword, the token that ends its own declaration
+	// and the token between its two ends (KerML 8.2.5.5).
+	endSeparators map[string][2]string
 }
 
 func words(lists ...string) map[string]bool {
@@ -60,6 +63,11 @@ var kermlNotation = notation{
 		in out inout derived composite portion var const end all multiplicity metadata
 		specialization conjugation disjoining inverting featuring dependency comment doc rep`),
 	leading: words(),
+	endSeparators: map[string][2]string{
+		"connector":  {"from", "to"},
+		"succession": {"first", "then"},
+		"binding":    {"of", "="},
+	},
 }
 
 // SysML 2.1 also reserves "new"; it only occurs in expressions, so leaving it
@@ -184,7 +192,10 @@ func (n *notation) declaredNames(head []token) []string {
 		default:
 			return n.identification(head[i:], last)
 		}
-		last = tok.text
+		// "all" (isSufficient) follows the keyword it qualifies and is not one itself.
+		if tok.text != "all" {
+			last = tok.text
+		}
 		i++
 	}
 	return nil
@@ -218,6 +229,9 @@ func (n *notation) identification(rest []token, keyword string) []string {
 	if required, ok := nameFollowers[keyword]; ok && !contains(required, next) {
 		return nil
 	}
+	if sep, ok := n.endSeparators[keyword]; ok && namesAnEnd(rest[i:], sep[0], sep[1]) {
+		return nil
+	}
 	out := names[:0]
 	for _, name := range names {
 		if name != "" {
@@ -225,6 +239,32 @@ func (n *notation) identification(rest []token, keyword string) []string {
 		}
 	}
 	return out
+}
+
+// namesAnEnd reports whether the tokens after a name reach the separator between two
+// connector ends before any token that ends the connector's own declaration.
+func namesAnEnd(rest []token, declared, between string) bool {
+	depth := 0
+	for _, tok := range rest {
+		if tok.kind == tokQuoted {
+			continue
+		}
+		switch tok.text {
+		case "(", "[":
+			depth++
+		case ")", "]":
+			depth--
+		case declared:
+			if depth == 0 {
+				return false
+			}
+		case between:
+			if depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {

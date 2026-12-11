@@ -6,28 +6,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"unicode/utf8"
 
 	"github.com/Open-MBEE/SysPI/internal/install"
 )
 
 func cmdDependencySources(args []string, stdout, stderr io.Writer) error {
-	fs := newFlagSet("dependency-sources", stderr, "[-C dir]")
-	root := fs.String("C", ".", "project directory")
+	var c commonFlags
+	fs := newFlagSet("dependency-sources", stderr, "[flags]")
+	c.bind(fs)
 	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
+		fs.Usage()
 		return errUsage
 	}
-	scratch, err := os.MkdirTemp("", "syspi-dependency-sources-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(scratch)
-	files, err := install.DependencyModels(*root, scratch)
+	models, err := install.DependencyModels(c.dir)
 	if err != nil {
 		return err
 	}
@@ -35,20 +30,12 @@ func cmdDependencySources(args []string, stdout, stderr io.Writer) error {
 		Path string `json:"path"`
 		Text string `json:"text"`
 	}
-	sources := make([]source, 0, len(files))
-	for _, file := range files {
-		path, err := filepath.Rel(scratch, file)
-		if err != nil {
-			return err
+	sources := make([]source, 0, len(models))
+	for _, m := range models {
+		if !utf8.Valid(m.Data) {
+			return fmt.Errorf("%s: dependency model is not valid UTF-8", m.Path)
 		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		if !utf8.Valid(data) {
-			return fmt.Errorf("%s: dependency model is not valid UTF-8", path)
-		}
-		sources = append(sources, source{Path: filepath.ToSlash(path), Text: string(data)})
+		sources = append(sources, source{Path: m.Path, Text: string(m.Data)})
 	}
 	return json.NewEncoder(stdout).Encode(sources)
 }
