@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Open-MBEE/SysPI/internal/lock"
@@ -19,6 +20,18 @@ import (
 
 // Delivery exports a workspace that can be unpacked and verified offline.
 func Delivery(root, out, index string, created time.Time) error {
+	out, err := deliveryDestination(out)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return err
+	}
 	p, err := project.ReadProject(root)
 	if err != nil {
 		return err
@@ -46,14 +59,6 @@ func Delivery(root, out, index string, created time.Time) error {
 		}
 	}
 
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	out, err = filepath.Abs(out)
-	if err != nil {
-		return err
-	}
 	rootKPAR := p.InstallName() + project.ArchiveExt
 	excluded := []string{rootKPAR}
 	if rel, err := filepath.Rel(root, out); err == nil && filepath.IsLocal(rel) {
@@ -130,6 +135,34 @@ func Delivery(root, out, index string, created time.Time) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), out)
+}
+
+func deliveryDestination(out string) (string, error) {
+	parent, name := filepath.Split(out)
+	if !strings.EqualFold(filepath.Ext(name), ".zip") {
+		return "", fmt.Errorf("delivery destination must end in .zip")
+	}
+	if parent == "" {
+		parent = "."
+	}
+	// Resolve links before Abs or Join can collapse a following dot-dot.
+	parent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", err
+	}
+	parent, err = filepath.Abs(parent)
+	if err != nil {
+		return "", err
+	}
+	out = filepath.Join(parent, name)
+	info, err := os.Lstat(out)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return "", fmt.Errorf("delivery destination %s is not a regular file", out)
+	}
+	return out, nil
 }
 
 func addDeliveryFile(archive *zip.Writer, file, name, expected string) error {
