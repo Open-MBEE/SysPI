@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-MBEE/SysPI/internal/digest"
 	"github.com/Open-MBEE/SysPI/internal/lock"
 	"github.com/Open-MBEE/SysPI/internal/project"
 )
@@ -227,5 +228,38 @@ func TestRemoveKeepsEditableSourcesInLinkedWorkspace(t *testing.T) {
 				t.Fatalf("Verify: %v, %v", ds, err)
 			}
 		})
+	}
+}
+
+func TestPruneUnresolvedEditableStillRemovesArchive(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "lib/archive_1.0.0.kpar", "locked archive bytes")
+	write(t, dir, "lib/tree_1.0.0/.project.json", `{"name":"tree","version":"1.0.0"}`)
+	write(t, dir, "lib/tree_1.0.0/Model.sysml", "package Tree;\n")
+	archive := filepath.Join(dir, "lib", "archive_1.0.0.kpar")
+	tree := filepath.Join(dir, "lib", "tree_1.0.0")
+	archiveDigest, err := digest.File(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	treeDigest, err := digest.Tree(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, fresh := lock.New(), lock.New()
+	old.Put(lock.Entry{Resource: "archive.kpar", Kind: lock.KindArchive, Name: "archive", Version: "1.0.0", SHA256: archiveDigest})
+	old.Put(lock.Entry{Resource: "tree", Kind: lock.KindVCS, Name: "tree", Version: "1.0.0", SHA256: treeDigest})
+	// Simulate an editable source becoming unresolvable after resolution.
+	fresh.Put(lock.Entry{Resource: "unresolved", Source: "unresolved", Kind: lock.KindLocal})
+	r := &resolver{opts: Options{Root: dir}, libDir: filepath.Join(dir, "lib"), old: old, fresh: fresh, res: &Result{}}
+	r.prune()
+	if got := strings.Join(r.res.Pruned, ","); got != "lib/archive_1.0.0.kpar" {
+		t.Fatalf("pruned %q", got)
+	}
+	if _, err := os.Stat(archive); !os.IsNotExist(err) {
+		t.Fatalf("archive still exists: %v", err)
+	}
+	if _, err := os.Stat(tree); err != nil {
+		t.Fatalf("tree was not preserved: %v", err)
 	}
 }

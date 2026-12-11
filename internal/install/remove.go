@@ -129,6 +129,7 @@ func joinSorted(s []string) string {
 func (r *resolver) prune() {
 	claimed := map[string]bool{}
 	var local []string
+	var unresolvedLocal string
 	for i := range r.fresh.Packages {
 		e := &r.fresh.Packages[i]
 		if p := libPath(r.libDir, e); p != "" {
@@ -139,13 +140,14 @@ func (r *resolver) prune() {
 			if !filepath.IsAbs(dir) {
 				dir = filepath.Join(r.opts.Root, dir)
 			}
+			// Protect both the source and any path to it inside an installed tree.
+			local = append(local, filepath.Clean(dir))
 			physical, err := physicalDirectory(dir)
 			if err != nil {
-				r.logf("skipped pruning: cannot resolve the still-locked local directory %s: %v", e.Source, err)
-				return
+				unresolvedLocal = e.Source
+				continue
 			}
-			// Protect both the source and any path to it inside an installed tree.
-			local = append(local, filepath.Clean(dir), physical)
+			local = append(local, physical)
 		}
 	}
 	for i := range r.old.Packages {
@@ -159,6 +161,11 @@ func (r *resolver) prune() {
 		}
 		if !installedMatches(p, e) {
 			r.logf("kept %s: its contents differ from the lock entry that installed it", rel(r.opts.Root, p))
+			continue
+		}
+		// An unresolved editable might point into a tree, but cannot be inside an archive.
+		if unresolvedLocal != "" && e.Kind == lock.KindVCS {
+			r.logf("kept %s: cannot resolve the still-locked local directory %s", rel(r.opts.Root, p), unresolvedLocal)
 			continue
 		}
 		by := localWithin(p, local)
