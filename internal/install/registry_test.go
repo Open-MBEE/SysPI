@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -120,9 +121,11 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 	mustRegistry(t, err)
 	delivery := filepath.Join(root, "delivery.zip")
 	mustRegistry(t, Delivery(root, delivery, "", created))
+	assertPrivateDeliveryMode(t, delivery)
 	first, err := os.ReadFile(delivery)
 	mustRegistry(t, err)
 	mustRegistry(t, Delivery(root, delivery, "", created))
+	assertPrivateDeliveryMode(t, delivery)
 	secondDelivery, err := os.ReadFile(delivery)
 	mustRegistry(t, err)
 	if string(first) != string(secondDelivery) {
@@ -138,6 +141,9 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 			t.Fatalf("unexpected delivery member: %s", member.Name)
 		}
 		seen[member.Name] = true
+		if (strings.HasSuffix(member.Name, project.ArchiveExt) || member.Name == project.LockFile) && member.Mode().Perm() != 0600 {
+			t.Fatalf("sensitive member %s has mode %04o", member.Name, member.Mode().Perm())
+		}
 		if !filepath.IsLocal(filepath.FromSlash(member.Name)) {
 			t.Fatalf("unsafe delivery member: %s", member.Name)
 		}
@@ -337,5 +343,17 @@ func TestUpdateRejectsLockedVersionWithAnotherDigest(t *testing.T) {
 	mustRegistry(t, err)
 	if string(before) != string(after) {
 		t.Fatal("update rewrote the digest of a locked version")
+	}
+}
+
+func assertPrivateDeliveryMode(t *testing.T, name string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(name)
+	mustRegistry(t, err)
+	if info.Mode().Perm()&0077 != 0 {
+		t.Fatalf("delivery ZIP grants group or other access: %04o", info.Mode().Perm())
 	}
 }

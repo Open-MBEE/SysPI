@@ -65,18 +65,16 @@ func TestDeliveryResolvesParentSymlinkBeforeDotDot(t *testing.T) {
 	mustRegistry(t, archive.Close())
 }
 
-func TestDeliveryIsReadableLikeLock(t *testing.T) {
+func TestDeliveryPreservesOwnerOnlyPermissions(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no group or other permission bits")
+		t.Skip("Windows uses ACLs instead of POSIX permission bits")
 	}
 	root := t.TempDir()
 	p := project.Project{Name: "consumer", Version: "1.0.0"}
 	mustRegistry(t, p.Write(root))
 	out := filepath.Join(t.TempDir(), "delivery.zip")
-	mustRegistry(t, Delivery(root, out, "", time.Unix(0, 0)))
-	info, err := os.Stat(out)
-	mustRegistry(t, err)
-	if info.Mode().Perm() != 0o644 {
-		t.Fatalf("delivery mode %v, want the lockfile's 0644", info.Mode().Perm())
+	for range 2 {
+		mustRegistry(t, Delivery(root, out, "", time.Unix(0, 0)))
+		assertPrivateDeliveryMode(t, out)
 	}
 }

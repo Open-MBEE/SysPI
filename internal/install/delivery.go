@@ -87,7 +87,7 @@ func Delivery(root, out, index string, created time.Time) error {
 	}
 	defer model.Close()
 
-	tmp, err := os.CreateTemp(filepath.Dir(out), ".syspi-delivery-*")
+	tmp, err := createPrivateDelivery(filepath.Dir(out))
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func Delivery(root, out, index string, created time.Time) error {
 	if err := addDeliveryFile(archive, bundle, rootKPAR, verified.SHA256); err != nil {
 		return err
 	}
-	lockMember, err := archive.Create(project.LockFile)
+	lockMember, err := archive.CreateHeader(deliveryHeader(project.LockFile, zip.Deflate))
 	if err != nil {
 		return err
 	}
@@ -129,10 +129,6 @@ func Delivery(root, out, index string, created time.Time) error {
 		}
 	}
 	if err := archive.Close(); err != nil {
-		return err
-	}
-	// CreateTemp is owner-only; publish the ZIP with the mode the lock uses.
-	if err := tmp.Chmod(0o644); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
@@ -169,13 +165,19 @@ func deliveryDestination(out string) (string, error) {
 	return out, nil
 }
 
+func deliveryHeader(name string, method uint16) *zip.FileHeader {
+	h := &zip.FileHeader{Name: name, Method: method}
+	h.SetMode(0600)
+	return h
+}
+
 func addDeliveryFile(archive *zip.Writer, file, name, expected string) error {
 	source, err := os.Open(file)
 	if err != nil {
 		return err
 	}
 	defer source.Close()
-	dest, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	dest, err := archive.CreateHeader(deliveryHeader(name, zip.Store))
 	if err != nil {
 		return err
 	}
