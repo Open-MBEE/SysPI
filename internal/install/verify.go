@@ -43,6 +43,10 @@ func (d *Discrepancy) String() string {
 // declares. It returns every discrepancy, in resource order, and the number
 // of lock entries checked.
 func Verify(root string) ([]Discrepancy, int, error) {
+	root, err := projectRoot(root)
+	if err != nil {
+		return nil, 0, err
+	}
 	proj, err := project.ReadProject(root)
 	if err != nil {
 		return nil, 0, err
@@ -61,13 +65,13 @@ func verifyLock(root string, proj *project.Project, l *lock.Lock) []Discrepancy 
 	sort.Slice(l.Packages, func(i, j int) bool { return l.Packages[i].Resource < l.Packages[j].Resource })
 	var out []Discrepancy
 	for _, u := range proj.Usage {
-		out = append(out, verifyUsage(l, project.ProjectFile, "usage of "+project.ProjectFile, u)...)
+		out = append(out, verifyUsage(root, l, project.ProjectFile, "usage of "+project.ProjectFile, u, nil)...)
 	}
 	libDir := filepath.Join(root, project.LibDir)
 	for i := range l.Packages {
 		e := &l.Packages[i]
 		for _, u := range e.Usage {
-			out = append(out, verifyUsage(l, e.Resource, "usage of "+e.Resource, project.Usage{Resource: u.Resource, VersionConstraint: u.VersionConstraint})...)
+			out = append(out, verifyUsage(root, l, e.Resource, "usage of "+e.Resource, project.Usage{Resource: u.Resource, VersionConstraint: u.VersionConstraint}, e)...)
 		}
 		switch e.Kind {
 		case lock.KindVCS:
@@ -86,11 +90,11 @@ func verifyLock(root string, proj *project.Project, l *lock.Lock) []Discrepancy 
 
 // verifyUsage checks that a declared usage — of the project, or of a locked
 // package — has a lock entry at a version its constraint accepts.
-func verifyUsage(l *lock.Lock, requester, what string, u project.Usage) []Discrepancy {
+func verifyUsage(root string, l *lock.Lock, requester, what string, u project.Usage, parent *lock.Entry) []Discrepancy {
 	at := func(problem string) []Discrepancy {
 		return []Discrepancy{{Resource: requester, Problem: what + " " + u.Resource + ": " + problem}}
 	}
-	o, err := origin.Parse(u.Resource)
+	o, err := usageOrigin(root, u.Resource, parent)
 	if err != nil {
 		return at(err.Error())
 	}

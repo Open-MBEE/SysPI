@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -162,7 +164,7 @@ func TestVerifyRelativeLocalDir(t *testing.T) {
 func TestVerifyUnknownKindAndUsageFields(t *testing.T) {
 	dir := consumer(t, project.Usage{Resource: "pkgs/dev"})
 	write(t, dir, "pkgs/dev/.project.json", `{"name":"dev","version":"0.0.1","usage":[{"resource":"pkgs/core 1.0.0"}]}`)
-	write(t, dir, "pkgs/core 1.0.0/.project.json", `{"name":"core","version":"1.0.0"}`)
+	write(t, dir, "pkgs/dev/pkgs/core 1.0.0/.project.json", `{"name":"core","version":"1.0.0"}`)
 	run(t, dir, Options{})
 	lk, _, _ := lock.Read(dir, project.LockFile)
 	lk.Put(lock.Entry{Resource: "https://example.invalid/x.kpar", Kind: "tarball", Name: "x", Version: "1.0.0"})
@@ -259,5 +261,90 @@ func rewriteArchive(t *testing.T, p string, replace map[string]string) {
 	w.Close()
 	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEditableProjectResolvesSiblingUsage(t *testing.T) {
+	dir := consumer(t, project.Usage{Resource: "deps/drive"})
+	write(t, dir, "deps/drive/.project.json", `{"name":"drive","version":"1.0.0","usage":[{"resource":"../power"}]}`)
+	write(t, dir, "deps/power/.project.json", `{"name":"power","version":"1.0.0"}`)
+	write(t, dir, "deps/power/Power.sysml", "package Power;\n")
+	run(t, dir, Options{})
+	run(t, dir, Options{Offline: true})
+	if ds, _, err := Verify(dir); err != nil || len(ds) != 0 {
+		t.Fatalf("Verify: %v, %v", ds, err)
+	}
+	if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 {
+		t.Fatalf("DependencyModels: %v, %v", sources, err)
+	}
+}
+
+func TestSymlinkedEditableProjectResolvesPhysicalSibling(t *testing.T) {
+	dir := consumer(t, project.Usage{Resource: "links/drive"})
+	write(t, dir, "projects/drive/.project.json", `{"name":"drive","version":"1.0.0","usage":[{"resource":"../power"}]}`)
+	write(t, dir, "projects/power/.project.json", `{"name":"power","version":"1.0.0"}`)
+	write(t, dir, "projects/power/Power.sysml", "package PhysicalPower;\n")
+	write(t, dir, "links/power/.project.json", `{"name":"power","version":"2.0.0"}`)
+	write(t, dir, "links/power/Power.sysml", "package WrongPower;\n")
+	target := filepath.Join(dir, "projects", "drive")
+	link := filepath.Join(dir, "links", "drive")
+	linkDirectory(t, link, target)
+	run(t, dir, Options{})
+	l, ok, err := lock.Read(dir, project.LockFile)
+	if err != nil || !ok {
+		t.Fatalf("read lock: %v", err)
+	}
+	if e := l.Find("projects/power"); e == nil || e.Version != "1.0.0" || l.Find("links/power") != nil {
+		t.Fatalf("wrong sibling locked: %+v", l.Packages)
+	}
+	run(t, dir, Options{Offline: true})
+	if ds, _, err := Verify(dir); err != nil || len(ds) != 0 {
+		t.Fatalf("Verify: %v, %v", ds, err)
+	}
+	if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 ||
+		!strings.Contains(string(sources[0].Data), "PhysicalPower") {
+		t.Fatalf("DependencyModels: %v, %v", sources, err)
+	}
+}
+
+func linkDirectory(t *testing.T, link, target string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("create directory junction: %v: %s", err, out)
+		}
+	} else if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLinkedProjectRootUsesPhysicalRelativePaths(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "physical/app/.project.json", `{"name":"app","version":"1.0.0","usage":[{"resource":"drive"}]}`)
+	write(t, root, "physical/app/drive/.project.json", `{"name":"drive","version":"1.0.0","usage":[{"resource":"../../power"}]}`)
+	write(t, root, "physical/power/.project.json", `{"name":"power","version":"1.0.0"}`)
+	write(t, root, "physical/power/Power.sysml", "package PhysicalPower;\n")
+	write(t, root, "links/power/.project.json", `{"name":"power","version":"2.0.0"}`)
+	write(t, root, "links/power/Power.sysml", "package WrongPower;\n")
+	target := filepath.Join(root, "physical", "app")
+	link := filepath.Join(root, "links", "app")
+	linkDirectory(t, link, target)
+	run(t, link, Options{})
+	l, ok, err := lock.Read(target, project.LockFile)
+	if err != nil || !ok {
+		t.Fatalf("read lock: %v", err)
+	}
+	if e := l.Find("../power"); e == nil || e.Version != "1.0.0" {
+		t.Fatalf("wrong sibling locked: %+v", l.Packages)
+	}
+	run(t, link, Options{Offline: true})
+	for _, dir := range []string{link, target} {
+		if ds, _, err := Verify(dir); err != nil || len(ds) != 0 {
+			t.Fatalf("Verify(%s): %v, %v", dir, ds, err)
+		}
+		if sources, err := DependencyModels(dir); err != nil || len(sources) != 1 ||
+			!strings.Contains(string(sources[0].Data), "PhysicalPower") {
+			t.Fatalf("DependencyModels(%s): %v, %v", dir, sources, err)
+		}
 	}
 }

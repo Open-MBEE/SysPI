@@ -342,3 +342,23 @@ func TestHostedArchiveRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalArchivePathRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ resource, source, version string }{
+		{"file:///packages/My%20Models/drive%23%40%25%C3%A9.kpar@1.2.0", "/packages/My Models/drive#@%é.kpar", "1.2.0"},
+		{filepath.FromSlash("My Models/drive#@%é.kpar"), filepath.FromSlash("My Models/drive#@%é.kpar"), ""},
+		{"file:///packages/drive.kpar@1.2.0-rc.kpar", "/packages/drive.kpar", "1.2.0-rc.kpar"},
+		{"file:///packages/drive.kpar%401.2.0-rc.kpar", "/packages/drive.kpar@1.2.0-rc.kpar", ""},
+		{"file:///packages/drive@draft.kpar", "/packages/drive@draft.kpar", ""},
+		{"./drive.kpar@1.2.0", "./drive.kpar", "1.2.0"},
+	} {
+		o, err := Parse(tc.resource)
+		if err != nil || o.Kind != LocalArchive || o.Source != tc.source || o.Version != tc.version {
+			t.Fatalf("Parse(%q) = %+v, %v", tc.resource, o, err)
+		}
+		roundTrip, err := Parse(o.Canonical())
+		if err != nil || roundTrip.Source != o.Source || roundTrip.Version != o.Version {
+			t.Fatalf("Parse(%q) = %+v, %v", o.Canonical(), roundTrip, err)
+		}
+	}
+}
