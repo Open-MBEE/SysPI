@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package install
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io/fs"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Open-MBEE/SysPI/internal/project"
+	"github.com/Open-MBEE/SysPI/internal/registry"
+)
+
+func TestRegistryInstallAndReplay(t *testing.T) {
+	storage := t.TempDir()
+	entries := []registry.Entry{}
+	for _, name := range []string{"power", "drive"} {
+		dir := t.TempDir()
+		p := project.Project{Name: name, Publisher: "example", Version: "1.2.3"}
+		if name == "drive" {
+			p.Usage = []project.Usage{{Resource: "pkg:generic/example/power", VersionConstraint: ">=1.0.0"}}
+		}
+		mustRegistry(t, p.Write(dir))
+		mustRegistry(t, os.WriteFile(filepath.Join(dir, "Model.kerml"), []byte("package Model {}"), 0600))
+		archive := name + ".kpar"
+		full := filepath.Join(storage, archive)
+		_, err := project.Bundle(dir, full, time.Unix(0, 0))
+		mustRegistry(t, err)
+		a, err := project.OpenArchive(full)
+		mustRegistry(t, err)
+		entries = append(entries, registry.Entry{Package: "pkg:generic/example/" + name, Version: p.Version, Path: archive, SHA256: a.SHA256, Readers: []string{"reader"}})
+		mustRegistry(t, a.Close())
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	mustRegistry(t, err)
+	now := time.Now()
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	raw, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
+	mustRegistry(t, err)
+	cert, err := x509.ParseCertificate(raw)
+	mustRegistry(t, err)
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	credentials := t.TempDir()
+	leafFile := filepath.Join(credentials, "leaf.pem")
+	keyFile := filepath.Join(credentials, "key.pem")
+	mustRegistry(t, os.WriteFile(leafFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), 0600))
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	mustRegistry(t, err)
+	mustRegistry(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
+	principals := map[string]registry.Principal{
+		"reader": {TokenSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("reader-token"))), CertificateSHA256: fmt.Sprintf("%x", sha256.Sum256(raw))},
+		"other":  {TokenSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("other-token")))},
+	}
+	handler, err := registry.New(storage, registry.Config{Entries: entries[1:], Principals: principals})
+	mustRegistry(t, err)
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	second, err := registry.New(storage, registry.Config{Entries: entries[:1], Principals: principals})
+	mustRegistry(t, err)
+	certificateServer := httptest.NewUnstartedServer(second)
+	certificateServer.TLS = &tls.Config{ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12}
+	certificateServer.StartTLS()
+	defer certificateServer.Close()
+	ca := filepath.Join(credentials, "ca.pem")
+	mustRegistry(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	config := filepath.Join(t.TempDir(), "registry.json")
+	data, err := json.Marshal(map[string]any{"registries": []registry.Endpoint{{URL: server.URL, TokenEnv: "SYSPI_TEST_REGISTRY_TOKEN", CA: ca}, {URL: certificateServer.URL, Certificate: leafFile, Key: keyFile, CA: ca}}})
+	mustRegistry(t, err)
+	mustRegistry(t, os.WriteFile(config, data, 0600))
+	t.Setenv("SYSPI_REGISTRY_CONFIG", config)
+	t.Setenv("SYSPI_TEST_REGISTRY_TOKEN", "reader-token")
+	root := t.TempDir()
+	p := project.Project{Name: "consumer", Version: "1.0.0", Usage: []project.Usage{{Resource: "pkg:generic/example/drive"}}}
+	mustRegistry(t, p.Write(root))
+	_, err = Run(context.Background(), Options{Root: root})
+	mustRegistry(t, err)
+	locked, err := os.ReadFile(filepath.Join(root, project.LockFile))
+	mustRegistry(t, err)
+	for _, name := range []string{"drive", "power"} {
+		f := filepath.Join(root, project.LibDir, "example-"+name+"_1.2.3.kpar")
+		mustRegistry(t, os.Remove(f))
+	}
+	_, err = Run(context.Background(), Options{Root: root})
+	mustRegistry(t, err)
+	replay, err := os.ReadFile(filepath.Join(root, project.LockFile))
+	mustRegistry(t, err)
+	if string(locked) != string(replay) {
+		t.Fatal("lock changed during replay")
+	}
+	delivery := filepath.Join(t.TempDir(), "delivery.zip")
+	mustRegistry(t, Delivery(root, delivery, "", time.Unix(0, 0)))
+	archive, err := zip.OpenReader(delivery)
+	mustRegistry(t, err)
+	defer archive.Close()
+	unpacked := t.TempDir()
+	for _, member := range archive.File {
+		if !filepath.IsLocal(filepath.FromSlash(member.Name)) {
+			t.Fatalf("unsafe delivery member: %s", member.Name)
+		}
+		path := filepath.Join(unpacked, filepath.FromSlash(member.Name))
+		mustRegistry(t, os.MkdirAll(filepath.Dir(path), 0700))
+		data, err := fs.ReadFile(archive, member.Name)
+		mustRegistry(t, err)
+		mustRegistry(t, os.WriteFile(path, data, 0600))
+	}
+	if _, err := os.Stat(filepath.Join(unpacked, "consumer_1.0.0.kpar")); err != nil {
+		t.Fatal(err)
+	}
+	issues, count, err := Verify(unpacked)
+	mustRegistry(t, err)
+	if count != 2 || len(issues) != 0 {
+		t.Fatalf("unpacked delivery: %d releases, issues %v", count, issues)
+	}
+	for route, want := range map[string]int{"versions?package=pkg:generic/example/drive": 200, "archive?package=pkg:generic/example/drive&version=1.2.3": 404} {
+		req, err := http.NewRequest(http.MethodGet, server.URL+"/v1/"+route, nil)
+		mustRegistry(t, err)
+		req.Header.Set("Authorization", "Bearer other-token")
+		resp, err := server.Client().Do(req)
+		mustRegistry(t, err)
+		if resp.StatusCode != want {
+			t.Errorf("%s: status %d, want %d", route, resp.StatusCode, want)
+		}
+		if want == 200 {
+			var visible []registry.Release
+			mustRegistry(t, json.NewDecoder(resp.Body).Decode(&visible))
+			if len(visible) != 0 {
+				t.Error("unauthorized user discovered private releases")
+			}
+		}
+		mustRegistry(t, resp.Body.Close())
+	}
+}
+
+func mustRegistry(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
