@@ -78,7 +78,16 @@ func TestResolveMountedKeepsDirectoriesAboveTheMount(t *testing.T) {
 		}
 		return os.Lstat(path)
 	}
-	for name, want := range map[string]string{".": mount, "link": filepath.Join(mount, "real")} {
+	if err := os.Symlink(filepath.Join(mount, "real"), filepath.Join(mount, "absolute")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(mount, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveMounted(filepath.Join(mount, "outside"), lstat, os.Readlink); err == nil {
+		t.Error("a link out of the mount resolved")
+	}
+	for name, want := range map[string]string{".": mount, "link": filepath.Join(mount, "real"), "absolute": filepath.Join(mount, "real")} {
 		got, err := resolveMounted(filepath.Join(mount, name), lstat, os.Readlink)
 		if err != nil || got != want {
 			t.Errorf("resolveMounted(%s) = %q, %v; want %q", name, got, err, want)

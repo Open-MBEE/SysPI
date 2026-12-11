@@ -18,6 +18,7 @@ func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readli
 	root := volume + string(filepath.Separator)
 	pending := splitPath(strings.TrimPrefix(path, root))
 	resolved, mounted := root, false
+	var unmounted error
 	for hops := 0; len(pending) > 0; {
 		name := pending[0]
 		pending = pending[1:]
@@ -31,10 +32,10 @@ func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readli
 			if mounted {
 				return "", err
 			}
-			resolved = next
+			resolved, unmounted = next, err
 			continue
 		}
-		mounted = true
+		mounted, unmounted = true, nil
 		if info.Mode()&fs.ModeSymlink == 0 {
 			resolved = next
 			continue
@@ -47,10 +48,14 @@ func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readli
 			return "", err
 		}
 		if filepath.IsAbs(target) {
-			resolved = root
+			resolved, mounted = root, false
 			target = strings.TrimPrefix(target, filepath.VolumeName(target))
 		}
 		pending = append(splitPath(target), pending...)
+	}
+	// A path with no readable directory at all, such as a link out of the mount, does not resolve.
+	if unmounted != nil {
+		return "", unmounted
 	}
 	return resolved, nil
 }
