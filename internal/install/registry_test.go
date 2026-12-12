@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-MBEE/SysPI/internal/lock"
 	"github.com/Open-MBEE/SysPI/internal/project"
 	"github.com/Open-MBEE/SysPI/internal/registry"
 )
@@ -393,5 +394,60 @@ func assertPrivatePackageMode(t *testing.T, name string) {
 	mustRegistry(t, err)
 	if info.Mode().Perm()&0077 != 0 {
 		t.Fatalf("delivery ZIP grants group or other access: %04o", info.Mode().Perm())
+	}
+}
+
+func TestOfflineRegistryPreviewRequiresTransitiveHostedArchive(t *testing.T) {
+	ctx := context.Background()
+	const registryID = "pkg:generic/example/drive"
+	const hostedURL = "https://example.invalid/power.kpar"
+	root := t.TempDir()
+	lib := filepath.Join(root, project.LibDir)
+	mustRegistry(t, os.Mkdir(lib, 0700))
+	consumer := project.Project{Name: "consumer", Version: "1.0.0", Usage: []project.Usage{{Resource: registryID}}}
+	mustRegistry(t, consumer.Write(root))
+	locked := lock.New()
+	add := func(resource, name, source string, usages []project.Usage) string {
+		dir := t.TempDir()
+		p := project.Project{Name: name, Publisher: "example", Version: "1.0.0", Usage: usages}
+		mustRegistry(t, p.Write(dir))
+		file := filepath.Join(lib, p.InstallName()+project.ArchiveExt)
+		_, err := project.Bundle(dir, file, time.Unix(0, 0))
+		mustRegistry(t, err)
+		a, err := project.OpenArchive(file)
+		mustRegistry(t, err)
+		entry := lock.Entry{Resource: resource, Kind: lock.KindArchive, Publisher: p.Publisher, Name: p.Name,
+			Version: p.Version, Source: source, SHA256: a.SHA256}
+		mustRegistry(t, a.Close())
+		for _, usage := range usages {
+			entry.Usage = append(entry.Usage, lock.Usage{Resource: usage.Resource, VersionConstraint: usage.VersionConstraint})
+		}
+		locked.Put(entry)
+		return file
+	}
+	hosted := add(hostedURL, "power", hostedURL, nil)
+	add(registryID, "drive", "https://registry.example.invalid", []project.Usage{{Resource: hostedURL}})
+	_, err := locked.Write(root, project.LockFile)
+	mustRegistry(t, err)
+
+	opts := Options{Root: root, Offline: true}
+	targets := []string{registryID}
+	_, err = Outdated(ctx, opts, targets)
+	mustRegistry(t, err)
+	mustRegistry(t, os.Remove(hosted))
+	for _, state := range []string{"missing", "corrupt"} {
+		if state == "corrupt" {
+			mustRegistry(t, os.WriteFile(hosted, []byte("invalid archive"), 0600))
+		}
+		for _, op := range []struct {
+			name string
+			run  func(context.Context, Options, []string) (*Result, error)
+		}{{"outdated", Outdated}, {"update", Update}} {
+			if _, err := op.run(ctx, opts, targets); err == nil || !strings.Contains(err.Error(), "offline") || !strings.Contains(err.Error(), hostedURL) {
+				t.Errorf("%s accepted %s transitive archive: %v", op.name, state, err)
+			}
+		}
+		_, err := Run(ctx, Options{Root: root, Offline: true, LockOnly: true})
+		mustRegistry(t, err)
 	}
 }

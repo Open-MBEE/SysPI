@@ -571,7 +571,7 @@ func (r *resolver) reuseLocked(old *lock.Entry) (*lock.Entry, bool, error) {
 	dst := r.lockedArchivePath(old)
 	cur, err := digest.File(dst)
 	// An offline update preview needs the same installed bytes as the update.
-	lockWithoutCopy := r.opts.LockOnly && !(r.opts.DryRun && r.opts.Offline && origin.RegistryID(old.Resource))
+	lockWithoutCopy := r.opts.LockOnly && !(r.opts.DryRun && r.opts.Offline)
 	if lockWithoutCopy || (err == nil && cur == old.SHA256) {
 		if err := r.claim(dst, old.Resource, old.SHA256); err != nil {
 			return nil, false, err
