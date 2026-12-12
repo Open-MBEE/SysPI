@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -94,6 +95,20 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 	mustRegistry(t, p.Write(root))
 	_, err = Run(context.Background(), Options{Root: root})
 	mustRegistry(t, err)
+	installed := filepath.Join(root, project.LibDir, "example-drive_1.2.3.kpar")
+	assertPrivatePackageMode(t, installed)
+	if runtime.GOOS != "windows" {
+		mustRegistry(t, os.Chmod(installed, 0644))
+	}
+	offline := Options{Root: root, Offline: true}
+	for _, operation := range []func(context.Context, Options, []string) (*Result, error){Update, Outdated} {
+		result, err := operation(context.Background(), offline, []string{"pkg:generic/example/drive"})
+		mustRegistry(t, err)
+		if len(result.Changes) != 0 {
+			t.Fatal("offline operation changed locked versions")
+		}
+	}
+	assertPrivatePackageMode(t, installed)
 	locked, err := os.ReadFile(filepath.Join(root, project.LockFile))
 	mustRegistry(t, err)
 	for _, name := range []string{"drive", "power"} {
@@ -112,7 +127,7 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 		http.ServeFile(w, r, filepath.Join(storage, "drive.kpar"))
 	}))
 	defer alias.Close()
-	p.Usage = append(p.Usage, project.Usage{Resource: alias.URL + "/drive.kpar"})
+	p.Usage = append(p.Usage, project.Usage{Resource: "pkg:generic/drive?download_url=" + url.QueryEscape(alias.URL+"/drive.kpar")})
 	mustRegistry(t, p.Write(root))
 	_, err = Run(context.Background(), Options{Root: root, HTTP: alias.Client()})
 	mustRegistry(t, err)
@@ -120,12 +135,21 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 	_, err = project.Bundle(root, filepath.Join(root, p.InstallName()+project.ArchiveExt), created)
 	mustRegistry(t, err)
 	delivery := filepath.Join(root, "delivery.zip")
+	aliasIndex := len(p.Usage) - 1
+	hosted := p.Usage[aliasIndex].Resource
+	p.Usage[aliasIndex].Resource += "&checksum=sha256:" + strings.Repeat("0", 64)
+	mustRegistry(t, p.Write(root))
+	if err := Delivery(root, delivery, "", created); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("delivery accepted changed checksum: %v", err)
+	}
+	p.Usage[aliasIndex].Resource = hosted
+	mustRegistry(t, p.Write(root))
 	mustRegistry(t, Delivery(root, delivery, "", created))
-	assertPrivateDeliveryMode(t, delivery)
+	assertPrivatePackageMode(t, delivery)
 	first, err := os.ReadFile(delivery)
 	mustRegistry(t, err)
 	mustRegistry(t, Delivery(root, delivery, "", created))
-	assertPrivateDeliveryMode(t, delivery)
+	assertPrivatePackageMode(t, delivery)
 	secondDelivery, err := os.ReadFile(delivery)
 	mustRegistry(t, err)
 	if string(first) != string(secondDelivery) {
@@ -346,7 +370,7 @@ func TestUpdateRejectsLockedVersionWithAnotherDigest(t *testing.T) {
 	}
 }
 
-func assertPrivateDeliveryMode(t *testing.T, name string) {
+func assertPrivatePackageMode(t *testing.T, name string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		return

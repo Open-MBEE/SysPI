@@ -15,7 +15,7 @@ import (
 
 var convertDeliverySD = syscall.NewLazyDLL("advapi32.dll").NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
 
-func createPrivateDelivery(dir string) (*os.File, error) {
+func createPrivatePackageFile(dir string) (*os.File, error) {
 	token, err := syscall.OpenCurrentProcessToken()
 	if err != nil {
 		return nil, err
@@ -73,3 +73,6 @@ func deliveryWin32Path(name string) string {
 	}
 	return `\\?\` + name
 }
+
+// Reapply the protected ACL when reusing registry packages installed by older builds.
+func isPrivatePackageFile(string) bool { return false }

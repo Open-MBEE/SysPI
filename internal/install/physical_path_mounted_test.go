@@ -97,3 +97,24 @@ func TestResolveMountedKeepsDirectoriesAboveTheMount(t *testing.T) {
 		t.Error("a missing directory below the mount resolved")
 	}
 }
+
+func TestResolveMountedFindsPreopenBelowVisibleAncestor(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	gap := filepath.Join(work, "team")
+	project := filepath.Join(gap, "project")
+	mustRegistry(t, os.MkdirAll(project, 0700))
+	lstat := func(path string) (fs.FileInfo, error) {
+		if path == gap {
+			return nil, &fs.PathError{Op: "lstat", Path: path, Err: fs.ErrNotExist}
+		}
+		return os.Lstat(path)
+	}
+	got, err := resolveMounted(project, lstat, os.Readlink)
+	if err != nil || got != project {
+		t.Fatalf("resolveMounted(%q) = %q, %v", project, got, err)
+	}
+	if _, err := resolveMounted(gap, lstat, os.Readlink); err == nil {
+		t.Fatal("inaccessible intermediate directory resolved on its own")
+	}
+}

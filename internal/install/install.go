@@ -444,25 +444,55 @@ func (r *resolver) installArchive(e *lock.Entry, a *project.Archive, src string)
 		return r.enqueueUsages(e, a.Project)
 	}
 	if cur, err := digest.File(dst); (err == nil && cur == a.SHA256) || r.alreadyStaged(dst) {
+		if err := r.protectRegistryArchive(e, dst); err != nil {
+			return err
+		}
 		r.res.Reused = append(r.res.Reused, e.Resource)
 		return r.enqueueUsages(e, a.Project)
 	}
+	if err := r.stagePrivateArchive(src, dst, a.SHA256); err != nil {
+		return err
+	}
+	r.logf("installed %s %s -> %s", a.Project.Name, a.Project.Version, rel(r.opts.Root, dst))
+	r.res.Installed = append(r.res.Installed, e.Resource)
+	return r.enqueueUsages(e, a.Project)
+}
+
+// protectRegistryArchive stages a private replacement for a legacy installed registry archive.
+func (r *resolver) protectRegistryArchive(e *lock.Entry, dst string) error {
+	if !origin.RegistryID(e.Resource) || r.opts.DryRun || r.alreadyStaged(dst) || isPrivatePackageFile(dst) {
+		return nil
+	}
+	return r.stagePrivateArchive(dst, dst, e.SHA256)
+}
+
+func (r *resolver) stagePrivateArchive(src, dst, expected string) error {
 	stage, err := r.staging()
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(src)
+	source, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(stage, filepath.Base(dst))
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	defer source.Close()
+	tmp, err := createPrivatePackageFile(stage)
+	if err != nil {
 		return err
 	}
-	r.items = append(r.items, staged{tmp, dst})
-	r.logf("installed %s %s -> %s", a.Project.Name, a.Project.Version, rel(r.opts.Root, dst))
-	r.res.Installed = append(r.res.Installed, e.Resource)
-	return r.enqueueUsages(e, a.Project)
+	_, copyErr := io.Copy(tmp, io.LimitReader(source, project.MaxArchiveSize+1))
+	if err := errors.Join(copyErr, tmp.Close()); err != nil {
+		return err
+	}
+	sum, err := digest.File(tmp.Name())
+	if err != nil {
+		return err
+	}
+	if sum != expected {
+		return fmt.Errorf("%s changed while staging the package", src)
+	}
+	r.items = append(r.items, staged{tmp.Name(), dst})
+	return nil
 }
 
 func (r *resolver) resolveLocalArchive(o *origin.Origin, req request) (*lock.Entry, error) {
@@ -545,6 +575,9 @@ func (r *resolver) reuseLocked(old *lock.Entry) (*lock.Entry, bool, error) {
 			return nil, false, err
 		}
 		if !r.opts.LockOnly {
+			if err := r.protectRegistryArchive(old, dst); err != nil {
+				return nil, false, err
+			}
 			r.res.Reused = append(r.res.Reused, old.Resource)
 		}
 		e := *old

@@ -50,7 +50,7 @@ func (r *resolver) solveRegistry(req request) error {
 	updating := r.updating(req.origin)
 	updateRun := r.opts.UpdateAll || len(r.opts.Update) > 0
 	var firstConflict error
-	if old != nil && !updating {
+	if old != nil && (!updating || r.opts.Offline) {
 		err := attempt(registry.Candidate{Release: registry.Release{Version: old.Version, SHA256: old.SHA256}, Registry: old.Source}, old)
 		var conflict conflictError
 		if updateRun || !errors.As(err, &conflict) || r.opts.Offline {
@@ -138,7 +138,7 @@ func (r *resolver) fetchRegistry(id string, candidate registry.Candidate) (*lock
 		return nil, err
 	}
 	defer body.Close()
-	file, err := os.CreateTemp("", "syspi-registry-*.kpar")
+	file, err := createPrivatePackageFile(os.TempDir())
 	if err != nil {
 		return nil, err
 	}
