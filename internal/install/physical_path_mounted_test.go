@@ -99,7 +99,8 @@ func TestResolveMountedKeepsDirectoriesAboveTheMount(t *testing.T) {
 }
 
 func TestResolveMountedFindsPreopenBelowVisibleAncestor(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	mustRegistry(t, err)
 	work := filepath.Join(root, "work")
 	gap := filepath.Join(work, "team")
 	project := filepath.Join(gap, "project")
