@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -33,6 +34,7 @@ Usage:
   syspi <command> [flags] [arguments]
 
 Commands:
+  delivery  export a verified project and its locked KPAR archives to ZIP
   init      write .project.json and .meta.json for a new package
   add       add a usage to .project.json, then resolve, install and lock
   remove    drop a usage from .project.json, re-lock, remove what nothing else needs from lib/
@@ -93,6 +95,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdVerify(args[1:], stdout, stderr)
 	case "list":
 		err = cmdList(args[1:], stdout, stderr)
+	case "delivery":
+		err = cmdDelivery(ctx, args[1:], stdout, stderr)
 	case "bundle":
 		err = cmdBundle(ctx, args[1:], stdout, stderr)
 	case "dependency-sources":
@@ -349,12 +353,34 @@ func cmdOutdated(ctx context.Context, args []string, stdout, stderr io.Writer) e
 
 func cmdInstall(ctx context.Context, name string, args []string, stdout, stderr io.Writer, lockOnly bool) error {
 	var c commonFlags
-	fs := newFlagSet(name, stderr, "[flags]")
+	fs := newFlagSet(name, stderr, "[flags] [publisher/package]")
 	c.bind(fs)
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
+	if !lockOnly && fs.NArg() == 1 {
+		resource := fs.Arg(0)
+		if !strings.HasPrefix(resource, "pkg:") {
+			resource = "pkg:generic/" + resource
+		}
+		if !origin.RegistryID(resource) {
+			return fmt.Errorf("expected a registry package identity publisher/package")
+		}
+		proj, err := project.ReadProject(c.dir)
+		if err != nil {
+			return err
+		}
+		declared := false
+		for _, usage := range proj.Usage {
+			if o, err := origin.Parse(usage.Resource); err == nil && o.Identity() == resource {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			return cmdAdd(ctx, append(args[:len(args)-1], resource), stdout, stderr)
+		}
+	} else if fs.NArg() != 0 {
 		fs.Usage()
 		return errUsage
 	}

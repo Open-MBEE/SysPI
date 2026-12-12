@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Open-MBEE/SysPI/internal/lock"
 	"github.com/Open-MBEE/SysPI/internal/project"
@@ -51,7 +52,12 @@ func DependencyModels(root string) ([]ModelSource, error) {
 	}
 	seen := make(map[string]bool)
 	staged := make(map[string]bool)
-	var sources []ModelSource
+	type export struct {
+		dir, prefix string
+		editable    bool
+		models      []project.TextModel
+	}
+	var exports []export
 	for i := 0; i < len(queue); i++ {
 		o, err := usageOrigin(root, queue[i].resource, queue[i].parent)
 		if err != nil {
@@ -98,8 +104,48 @@ func DependencyModels(root string) ([]ModelSource, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range models {
-			sources = append(sources, ModelSource{Path: prefix + m.Name, Data: m.Data})
+		exports = append(exports, export{dir: dir, prefix: prefix, editable: e.Kind == lock.KindLocal, models: models})
+	}
+
+	// A model that an editable project inside another one exports is not exported by the outer too.
+	// Directories are compared as files, so a usage spelled in another case still matches.
+	directories := make(map[string]os.FileInfo)
+	directory := func(dir string) os.FileInfo {
+		info, ok := directories[dir]
+		if !ok {
+			info, _ = os.Stat(dir)
+			directories[dir] = info
+		}
+		return info
+	}
+	exportedBy := func(inner export, dir os.FileInfo, name string) bool {
+		if !inner.editable || !os.SameFile(dir, directory(inner.dir)) {
+			return false
+		}
+		for _, m := range inner.models {
+			if m.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	var sources []ModelSource
+	for o, outer := range exports {
+		for _, m := range outer.models {
+			nested := false
+			parts := strings.Split(m.Name, "/")
+			for depth := 1; outer.editable && !nested && depth < len(parts); depth++ {
+				dir := directory(filepath.Join(outer.dir, filepath.Join(parts[:depth]...)))
+				for i, inner := range exports {
+					if i != o && dir != nil && exportedBy(inner, dir, strings.Join(parts[depth:], "/")) {
+						nested = true
+						break
+					}
+				}
+			}
+			if !nested {
+				sources = append(sources, ModelSource{Path: outer.prefix + m.Name, Data: m.Data})
+			}
 		}
 	}
 	return sources, nil

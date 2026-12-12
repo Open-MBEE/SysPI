@@ -48,6 +48,9 @@ func (r *resolver) solve() error {
 			}
 			continue
 		}
+		if o.Kind == origin.Registry {
+			return r.solveRegistry(req)
+		}
 		if o.Kind == origin.VCS && !r.opts.Offline {
 			return r.solveVCS(o, req)
 		}

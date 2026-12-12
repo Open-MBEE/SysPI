@@ -275,7 +275,8 @@ func Bundle(dir, out string, created time.Time) (*Meta, error) {
 }
 
 // BundleWithIndex accepts a model exporter's JSON map of symbols to member paths.
-func BundleWithIndex(dir, out string, created time.Time, indexFile string) (*Meta, error) {
+// Extra excluded paths are relative to the project directory.
+func BundleWithIndex(dir, out string, created time.Time, indexFile string, excluded ...string) (*Meta, error) {
 	if _, err := ReadProject(dir); err != nil {
 		return nil, err
 	}
@@ -287,7 +288,7 @@ func BundleWithIndex(dir, out string, created time.Time, indexFile string) (*Met
 	if err != nil {
 		return nil, err
 	}
-	skip := []string{}
+	skip := append([]string(nil), excluded...)
 	if rel, err := filepath.Rel(absDir, absOut); err == nil && filepath.IsLocal(rel) {
 		skip = append(skip, filepath.ToSlash(rel))
 	}
@@ -324,11 +325,29 @@ func BundleWithIndex(dir, out string, created time.Time, indexFile string) (*Met
 			return nil, err
 		}
 	}
+	if len(members) >= MaxArchiveMembers {
+		return nil, fmt.Errorf("bundle has more than %d members including %s", MaxArchiveMembers, MetaFile)
+	}
+	var remaining int64 = MaxArchiveSize
+	for _, name := range members {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			return nil, err
+		}
+		if info.Size() > remaining {
+			return nil, fmt.Errorf("bundle members exceed the %d byte limit", MaxArchiveSize)
+		}
+		remaining -= info.Size()
+	}
 	meta, err := generateMeta(dir, created, members, index)
 	if err != nil {
 		return nil, err
 	}
 	meta.KeepDeclared(declared)
+	metaBytes := meta.Marshal()
+	if int64(len(metaBytes)) > remaining {
+		return nil, fmt.Errorf("bundle members exceed the %d byte limit", MaxArchiveSize)
+	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	names := append([]string{MetaFile}, members...)
@@ -336,7 +355,7 @@ func BundleWithIndex(dir, out string, created time.Time, indexFile string) (*Met
 	for _, name := range names {
 		var data []byte
 		if name == MetaFile {
-			data = meta.Marshal()
+			data = metaBytes
 		} else if data, err = os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
 			return nil, err
 		}

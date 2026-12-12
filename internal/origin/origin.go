@@ -40,6 +40,7 @@ const (
 	// Standard is an OMG standard-library .kpar IRI; every reader bundles those,
 	// so they are recorded but never installed.
 	Standard
+	Registry
 )
 
 // String names the kind for messages.
@@ -53,6 +54,8 @@ func (k Kind) String() string {
 		return "local .kpar"
 	case RemoteArchive:
 		return "remote .kpar"
+	case Registry:
+		return "registry package"
 	case Standard:
 		return "standard library"
 	}
@@ -265,10 +268,17 @@ func parsePkg(res, rest string) (*Origin, error) {
 	}
 }
 
+var registryID = regexp.MustCompile(`^pkg:generic/[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
+
+func RegistryID(id string) bool { return registryID.MatchString(id) }
+
 // parseGeneric handles pkg:generic/<name>[@<version>] with a vcs_url
 // qualifier (a repository) or a download_url one (a hosted .kpar).
 func parseGeneric(res, tail string) (*Origin, error) {
 	namePart, query, hasQuery := strings.Cut(tail, "?")
+	if !hasQuery && RegistryID(res) {
+		return &Origin{Kind: Registry, Source: res, Resource: res}, nil
+	}
 	if !hasQuery {
 		return nil, fmt.Errorf("resource %q: pkg:generic needs a vcs_url or download_url qualifier; write %s or %s", res, Spellings, ArchiveSpelling)
 	}

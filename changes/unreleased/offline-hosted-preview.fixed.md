@@ -1,0 +1,1 @@
+- Require installed KPARs to match the lock during offline update previews, including transitive HTTPS dependencies.
