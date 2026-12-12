@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -63,5 +64,22 @@ func TestPrivateRegistryArchiveReuseDoesNotStageOnWindows(t *testing.T) {
 	mustRegistry(t, r.protectRegistryArchive(entry, f.Name()))
 	if r.stage != "" || len(r.items) != 0 {
 		t.Fatal("private registry archive reuse staged a replacement")
+	}
+}
+
+func TestPrivatePackageSecurityRejectsDifferentOwner(t *testing.T) {
+	expected, err := privatePackageDescriptor()
+	mustRegistry(t, err)
+	defer syscall.LocalFree(syscall.Handle(expected))
+	dacl, ok := packageSecurityString(expected, daclSecurityInformation)
+	if !ok {
+		t.Fatal("could not read the private package DACL")
+	}
+	// S-1-5-7 denotes Anonymous Logon, distinct from the process user.
+	other, err := parsePackageDescriptor("O:S-1-5-7" + dacl)
+	mustRegistry(t, err)
+	defer syscall.LocalFree(syscall.Handle(other))
+	if !packageSecurityMatches(expected, expected) || packageSecurityMatches(other, expected) {
+		t.Fatal("private package security must match both owner and protected DACL")
 	}
 }
