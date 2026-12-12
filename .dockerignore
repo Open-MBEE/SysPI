@@ -1,0 +1,7 @@
+**
+!go.mod
+!go.sum
+!cmd/**
+!internal/**
+!deploy/probe.go
+!docker-vendor/**

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Open-MBEE/SysPI/internal/origin"
@@ -42,11 +43,13 @@ type Principal struct {
 }
 
 type Config struct {
+	Namespaces map[string]Policy    `json:"namespaces,omitempty"`
 	Entries    []Entry              `json:"entries"`
 	Principals map[string]Principal `json:"principals"`
 }
 
 type handler struct {
+	mu       sync.RWMutex
 	packages map[string]map[string]Entry
 	tokens   map[string][sha256.Size]byte
 	certs    map[[sha256.Size]byte]string
@@ -54,7 +57,7 @@ type handler struct {
 
 // New validates the catalog and binds it to an operator-managed storage root.
 func New(root string, cfg Config) (http.Handler, error) {
-	h := &handler{make(map[string]map[string]Entry), make(map[string][sha256.Size]byte), make(map[[sha256.Size]byte]string)}
+	h := &handler{sync.RWMutex{}, make(map[string]map[string]Entry), make(map[string][sha256.Size]byte), make(map[[sha256.Size]byte]string)}
 	for user, principal := range cfg.Principals {
 		if user == "" || principal == (Principal{}) {
 			return nil, fmt.Errorf("each principal needs a name and a credential")
@@ -104,6 +107,10 @@ func New(root string, cfg Config) (http.Handler, error) {
 		releases[entry.Version] = entry
 	}
 	mux := http.NewServeMux()
+	if err := h.registerPublishing(mux, root, cfg); err != nil {
+		return nil, err
+	}
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /v1/versions", h.list)
 	mux.HandleFunc("GET /v1/archive", func(w http.ResponseWriter, r *http.Request) {
 		h.archive(root, w, r)
@@ -200,12 +207,14 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	if user == "" {
 		return
 	}
+	h.mu.RLock()
 	releases := []Release{}
 	for _, entry := range h.packages[r.URL.Query().Get("package")] {
 		if slices.Contains(entry.Readers, user) {
 			releases = append(releases, Release{entry.Version, entry.SHA256})
 		}
 	}
+	h.mu.RUnlock()
 	slices.SortFunc(releases, func(a, b Release) int { return strings.Compare(a.Version, b.Version) })
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(releases)
@@ -217,7 +226,9 @@ func (h *handler) archive(root string, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
+	h.mu.RLock()
 	entry, ok := h.packages[query.Get("package")][query.Get("version")]
+	h.mu.RUnlock()
 	if !ok || !slices.Contains(entry.Readers, user) {
 		http.NotFound(w, r)
 		return

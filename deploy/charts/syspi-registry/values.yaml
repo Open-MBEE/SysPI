@@ -1,0 +1,21 @@
+image:
+  repository: syspi-registry
+  tag: dev
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+catalogSecret: syspi-catalog
+tlsSecret: syspi-tls
+service:
+  type: ClusterIP
+  port: 8443
+persistence:
+  existingClaim: ""
+  storageClass: ""
+  size: 10Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
