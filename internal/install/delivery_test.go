@@ -75,6 +75,23 @@ func TestDeliveryPreservesOwnerOnlyPermissions(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "delivery.zip")
 	for range 2 {
 		mustRegistry(t, Delivery(root, out, "", time.Unix(0, 0)))
-		assertPrivateDeliveryMode(t, out)
+		assertPrivatePackageMode(t, out)
+	}
+}
+
+func TestDeliveryPreservesIndexUsedAsDestination(t *testing.T) {
+	root := t.TempDir()
+	p := project.Project{Name: "consumer", Version: "1.0.0"}
+	mustRegistry(t, p.Write(root))
+	index := filepath.Join(root, "index.zip")
+	original := "{}"
+	mustRegistry(t, os.WriteFile(index, []byte(original), 0600))
+	if err := Delivery(root, index, index, time.Unix(0, 0)); err == nil {
+		t.Error("export accepted its index as the destination")
+	}
+	contents, err := os.ReadFile(index)
+	mustRegistry(t, err)
+	if string(contents) != original {
+		t.Fatal("export changed the index")
 	}
 }

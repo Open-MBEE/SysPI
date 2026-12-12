@@ -24,6 +24,17 @@ func Delivery(root, out, index string, created time.Time) error {
 	if err != nil {
 		return err
 	}
+	if index != "" {
+		indexInfo, err := os.Stat(index)
+		if err != nil {
+			return err
+		}
+		if outInfo, err := os.Stat(out); err == nil && os.SameFile(indexInfo, outInfo) {
+			return fmt.Errorf("the delivery output cannot overwrite the model index")
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
@@ -87,7 +98,7 @@ func Delivery(root, out, index string, created time.Time) error {
 	}
 	defer model.Close()
 
-	tmp, err := createPrivateDelivery(filepath.Dir(out))
+	tmp, err := createPrivatePackageFile(filepath.Dir(out))
 	if err != nil {
 		return err
 	}

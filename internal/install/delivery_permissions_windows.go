@@ -8,36 +8,60 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
 )
 
-var convertDeliverySD = syscall.NewLazyDLL("advapi32.dll").NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+var (
+	advapi                 = syscall.NewLazyDLL("advapi32.dll")
+	convertDeliverySD      = advapi.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+	getPackageFileSecurity = advapi.NewProc("GetFileSecurityW")
+	formatPackageSD        = advapi.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+)
 
-func createPrivateDelivery(dir string) (*os.File, error) {
+const (
+	ownerSecurityInformation   = 1
+	daclSecurityInformation    = 4
+	packageSecurityInformation = ownerSecurityInformation | daclSecurityInformation
+)
+
+func privatePackageDescriptor() (uintptr, error) {
 	token, err := syscall.OpenCurrentProcessToken()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer token.Close()
 	user, err := token.GetTokenUser()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	sid, err := user.User.Sid.String()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 
-	// Protect the DACL from inheriting access granted by the destination directory.
-	sddl, err := syscall.UTF16PtrFromString("D:P(A;;FA;;;" + sid + ")")
+	// Set the owner explicitly and protect the DACL from directory inheritance.
+	return parsePackageDescriptor("O:" + sid + "D:P(A;;FA;;;" + sid + ")")
+}
+
+func parsePackageDescriptor(value string) (uintptr, error) {
+	sddl, err := syscall.UTF16PtrFromString(value)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	var descriptor uintptr
 	if ok, _, callErr := convertDeliverySD.Call(uintptr(unsafe.Pointer(sddl)), 1, uintptr(unsafe.Pointer(&descriptor)), 0); ok == 0 {
-		return nil, fmt.Errorf("creating delivery security descriptor: %w", callErr)
+		return 0, fmt.Errorf("creating delivery security descriptor: %w", callErr)
+	}
+	return descriptor, nil
+}
+
+func createPrivatePackageFile(dir string) (*os.File, error) {
+	descriptor, err := privatePackageDescriptor()
+	if err != nil {
+		return nil, err
 	}
 	defer syscall.LocalFree(syscall.Handle(descriptor))
 	attributes := syscall.SecurityAttributes{Length: uint32(unsafe.Sizeof(syscall.SecurityAttributes{})), SecurityDescriptor: descriptor}
@@ -72,4 +96,52 @@ func deliveryWin32Path(name string) string {
 		return `\\?\UNC\` + name[2:]
 	}
 	return `\\?\` + name
+}
+
+// isPrivatePackageFile recognizes the owner and protected DACL used at creation.
+func isPrivatePackageFile(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	filename, err := syscall.UTF16PtrFromString(deliveryWin32Path(path))
+	if err != nil {
+		return false
+	}
+	var size uint32
+	_, _, queryErr := getPackageFileSecurity.Call(uintptr(unsafe.Pointer(filename)), packageSecurityInformation, 0, 0, uintptr(unsafe.Pointer(&size)))
+	if queryErr != syscall.ERROR_INSUFFICIENT_BUFFER || size == 0 {
+		return false
+	}
+	actual := make([]byte, size)
+	if ok, _, _ := getPackageFileSecurity.Call(uintptr(unsafe.Pointer(filename)), packageSecurityInformation, uintptr(unsafe.Pointer(&actual[0])), uintptr(size), uintptr(unsafe.Pointer(&size))); ok == 0 {
+		return false
+	}
+	expected, err := privatePackageDescriptor()
+	if err != nil {
+		return false
+	}
+	defer syscall.LocalFree(syscall.Handle(expected))
+	matches := packageSecurityMatches(uintptr(unsafe.Pointer(&actual[0])), expected)
+	runtime.KeepAlive(actual)
+	return matches
+}
+
+func packageSecurityMatches(actual, expected uintptr) bool {
+	want, ok := packageSecurityString(expected, packageSecurityInformation)
+	if !ok {
+		return false
+	}
+	got, ok := packageSecurityString(actual, packageSecurityInformation)
+	return ok && got == want
+}
+
+func packageSecurityString(descriptor uintptr, information uintptr) (string, bool) {
+	var value *uint16
+	var length uint32
+	if ok, _, _ := formatPackageSD.Call(descriptor, 1, information, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&length))); ok == 0 {
+		return "", false
+	}
+	defer syscall.LocalFree(syscall.Handle(uintptr(unsafe.Pointer(value))))
+	return syscall.UTF16ToString(unsafe.Slice(value, length)), true
 }

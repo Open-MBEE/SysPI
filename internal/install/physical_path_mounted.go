@@ -11,31 +11,31 @@ import (
 
 const maxLinkHops = 255
 
-// resolveMounted resolves the symbolic links of an absolute path whose leading directories
-// the host may not expose, as above a WASI preopen: those are kept as they are named.
+// resolveMounted resolves links through the visible portions of a WASI path.
+// Unavailable ancestors can precede a deeper preopen, but cannot resolve on their own.
 func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readlink func(string) (string, error)) (string, error) {
 	volume := filepath.VolumeName(path)
 	root := volume + string(filepath.Separator)
 	pending := splitPath(strings.TrimPrefix(path, root))
-	resolved, mounted := root, false
+	resolved := root
 	var unmounted error
 	for hops := 0; len(pending) > 0; {
 		name := pending[0]
 		pending = pending[1:]
 		if name == ".." {
+			if unmounted != nil {
+				return "", unmounted
+			}
 			resolved = filepath.Dir(resolved)
 			continue
 		}
 		next := filepath.Join(resolved, name)
 		info, err := lstat(next)
 		if err != nil {
-			if mounted {
-				return "", err
-			}
 			resolved, unmounted = next, err
 			continue
 		}
-		mounted, unmounted = true, nil
+		unmounted = nil
 		if info.Mode()&fs.ModeSymlink == 0 {
 			resolved = next
 			continue
@@ -48,7 +48,7 @@ func resolveMounted(path string, lstat func(string) (fs.FileInfo, error), readli
 			return "", err
 		}
 		if filepath.IsAbs(target) {
-			resolved, mounted = root, false
+			resolved = root
 			target = strings.TrimPrefix(target, filepath.VolumeName(target))
 		}
 		pending = append(splitPath(target), pending...)

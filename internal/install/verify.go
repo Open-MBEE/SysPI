@@ -106,11 +106,19 @@ func verifyUsage(root string, l *lock.Lock, requester, what string, u project.Us
 	if err != nil {
 		return at(err.Error())
 	}
-	if c.IsZero() || e.Version == "" {
-		return nil
+	if !c.IsZero() && e.Version != "" {
+		if v, err := version.Parse(e.Version); err != nil || !c.Check(v) {
+			return at("the lock entry is at " + e.Version + ", the usage wants " + c.String())
+		}
 	}
-	if v, err := version.Parse(e.Version); err != nil || !c.Check(v) {
-		return at("the lock entry is at " + e.Version + ", the usage wants " + c.String())
+	if len(o.Checksums) > 0 {
+		file := libPath(filepath.Join(root, project.LibDir), e)
+		if e.Kind != lock.KindArchive || file == "" {
+			return at("checksum pin requires an installed KPAR archive")
+		}
+		if err := digest.Verify(file, o.Checksums); err != nil {
+			return at(err.Error())
+		}
 	}
 	return nil
 }

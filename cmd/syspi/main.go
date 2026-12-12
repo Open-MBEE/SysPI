@@ -366,9 +366,21 @@ func cmdInstall(ctx context.Context, name string, args []string, stdout, stderr 
 		if !origin.RegistryID(resource) {
 			return fmt.Errorf("expected a registry package identity publisher/package")
 		}
-		return cmdAdd(ctx, append(args[:len(args)-1], resource), stdout, stderr)
-	}
-	if fs.NArg() != 0 {
+		proj, err := project.ReadProject(c.dir)
+		if err != nil {
+			return err
+		}
+		declared := false
+		for _, usage := range proj.Usage {
+			if o, err := origin.Parse(usage.Resource); err == nil && o.Identity() == resource {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			return cmdAdd(ctx, append(args[:len(args)-1], resource), stdout, stderr)
+		}
+	} else if fs.NArg() != 0 {
 		fs.Usage()
 		return errUsage
 	}
