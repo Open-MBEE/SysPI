@@ -4,6 +4,24 @@ All notable changes to SysPI are recorded here, in [Keep a Changelog](https://ke
 form; SysPI follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and each release's tag
 equals its version, as `.project.json` requires of the packages it installs.
 
+## 0.4.0 - 2026-12-12
+
+### Added
+
+- Add an HTTPS KPAR catalog and download service with per-release reader lists, client certificates, and personal access tokens.
+
+### Fixed
+
+- `syspi dependency-sources` exports the models of an editable project that lies inside another
+  editable project once, under the inner project, instead of a second time under the outer one.
+- Require installed KPARs to match the lock during offline update previews, including transitive HTTPS dependencies.
+- Preserve named install constraints and permit offline updates of installed registry packages.
+- Verify hosted checksum pins before delivery and protect model indexes from being overwritten.
+- Resolve deeper WASI preopens across unavailable ancestors and keep installed registry archives private.
+- The WASI build works again in a workspace the host preopens below the root, such as
+  `/work/project`: `syspi verify` and `syspi dependency-sources` failed there in 0.3.1 with
+  `lstat /work`, because resolving the project path read directories above the preopen.
+
 ## 0.3.1 - 2026-12-11
 
 ### Fixed
