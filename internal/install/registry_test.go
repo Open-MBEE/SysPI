@@ -109,6 +109,20 @@ func TestRegistryInstallAndReplay(t *testing.T) {
 		}
 	}
 	assertPrivatePackageMode(t, installed)
+	validBytes, err := os.ReadFile(installed)
+	mustRegistry(t, err)
+	for _, corrupt := range []bool{false, true} {
+		mustRegistry(t, os.Remove(installed))
+		if corrupt {
+			mustRegistry(t, os.WriteFile(installed, []byte("corrupt archive"), 0600))
+		}
+		if _, err := Outdated(context.Background(), offline, []string{"pkg:generic/example/drive"}); err == nil || !strings.Contains(err.Error(), "offline") {
+			t.Fatalf("offline preview accepted missing/corrupt archive (corrupt=%t): %v", corrupt, err)
+		}
+		_, err := Run(context.Background(), Options{Root: root, Offline: true, LockOnly: true})
+		mustRegistry(t, err)
+		mustRegistry(t, os.WriteFile(installed, validBytes, 0600))
+	}
 	locked, err := os.ReadFile(filepath.Join(root, project.LockFile))
 	mustRegistry(t, err)
 	for _, name := range []string{"drive", "power"} {

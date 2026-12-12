@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-MBEE/SysPI/internal/lock"
 	"github.com/Open-MBEE/SysPI/internal/project"
 )
 
@@ -47,4 +48,20 @@ func TestDeliveryWithLongTemporaryPath(t *testing.T) {
 	archive, err := zip.OpenReader(out)
 	mustRegistry(t, err)
 	mustRegistry(t, archive.Close())
+}
+
+func TestPrivateRegistryArchiveReuseDoesNotStageOnWindows(t *testing.T) {
+	dir := t.TempDir()
+	f, err := createPrivatePackageFile(dir)
+	mustRegistry(t, err)
+	mustRegistry(t, f.Close())
+	if !isPrivatePackageFile(f.Name()) {
+		t.Fatal("the ACL applied at creation was not recognized")
+	}
+	r := &resolver{libDir: filepath.Join(dir, "no-staging-directory")}
+	entry := &lock.Entry{Resource: "pkg:generic/example/power"}
+	mustRegistry(t, r.protectRegistryArchive(entry, f.Name()))
+	if r.stage != "" || len(r.items) != 0 {
+		t.Fatal("private registry archive reuse staged a replacement")
+	}
 }
