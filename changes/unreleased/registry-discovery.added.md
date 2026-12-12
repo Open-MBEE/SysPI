@@ -1,0 +1,1 @@
+- Add authenticated GET /v1/packages discovery for registry clients. Each account sees only packages and versions it can read, ordered by package identity and descending semantic version.
