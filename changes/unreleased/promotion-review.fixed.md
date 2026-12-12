@@ -1,3 +1,0 @@
-- Preserve named install constraints and permit offline updates of installed registry packages.
-- Verify hosted checksum pins before delivery and protect model indexes from being overwritten.
-- Resolve deeper WASI preopens across unavailable ancestors and keep installed registry archives private.
