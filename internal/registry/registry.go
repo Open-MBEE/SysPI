@@ -111,6 +111,7 @@ func New(root string, cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /v1/packages", h.catalog)
 	mux.HandleFunc("GET /v1/versions", h.list)
 	mux.HandleFunc("GET /v1/archive", func(w http.ResponseWriter, r *http.Request) {
 		h.archive(root, w, r)
@@ -200,6 +201,47 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) string {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 	}
 	return user
+}
+
+// catalog exposes only readable versions. Never serialize Entry, which
+// contains storage paths and account grants.
+func (h *handler) catalog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	user := h.authorize(w, r)
+	if user == "" {
+		return
+	}
+	type item struct {
+		Package  string   `json:"package"`
+		Versions []string `json:"versions"`
+	}
+	items := []item{}
+	h.mu.RLock()
+	for id, versions := range h.packages {
+		row := item{Package: id}
+		for _, entry := range versions {
+			if slices.Contains(entry.Readers, user) {
+				row.Versions = append(row.Versions, entry.Version)
+			}
+		}
+		if len(row.Versions) > 0 {
+			items = append(items, row)
+		}
+	}
+	h.mu.RUnlock()
+	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Package, b.Package) })
+	for _, row := range items {
+		slices.SortFunc(row.Versions, func(a, b string) int {
+			x, _ := version.Parse(a)
+			y, _ := version.Parse(b)
+			if n := y.Compare(x); n != 0 {
+				return n
+			}
+			return strings.Compare(a, b)
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(items)
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
