@@ -1,6 +1,8 @@
 # Deploy the SysPI registry
 
-Run commands from the SysPI source root. Use one registry process per storage volume. The filesystem must support hard links and atomic creation. A successful upload creates a verified, immutable published-<sha256>.kpar under /data. At startup the registry validates each persisted archive, recovers the catalog in memory and applies current namespace read grants. Invalid or duplicate releases stop startup. Existing static entries continue to use their own readers.
+Run commands from the SysPI source root. Use one registry process per storage volume. On Linux, storage must support hard links and directory sync. On Windows, the registry uses a write-through move without replacement. The registry acknowledges a release only after committing its verified archive as `published-<sha256>.kpar`.
+
+With namespaces configured, startup validates stored releases and applies current namespace read grants. Invalid or duplicate releases stop startup. Static catalog entries keep their explicit readers, including entries with release-shaped filenames. Without namespaces the registry loads only the static catalog.
 
 ## Local Docker Compose
 

@@ -85,6 +85,38 @@ func TestPublish(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
+	// A pre-existing static entry can use exactly the same disk naming convention.
+	hash := fmt.Sprintf("%x", sha256.Sum256(data))
+	cfg.Entries = []Entry{{Package: "pkg:generic/test/sensor", Version: p.Version,
+		Path: "./published-" + hash + ".kpar", SHA256: hash, Readers: []string{"writer"}}}
+	for _, namespaces := range []map[string]Policy{nil, cfg.Namespaces} {
+		cfg.Namespaces = namespaces
+		server, err = New(storage, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		archive := "/v1/archive?package=pkg:generic/test/sensor&version=1.0.0"
+		if call("GET", archive, "writer", nil).Code != 200 || call("GET", archive, "reader", nil).Code != 404 {
+			t.Fatal("static reader grants changed on restart")
+		}
+	}
+}
+
+func TestCommitReleaseNeverReplaces(t *testing.T) {
+	dir := t.TempDir()
+	staged, final := filepath.Join(dir, "upload"), filepath.Join(dir, "release")
+	for _, name := range []string{staged, final} {
+		if err := os.WriteFile(name, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := commitRelease(staged, final); err == nil {
+		t.Fatal("committed over an existing release")
+	}
+	if got, err := os.ReadFile(final); err != nil || string(got) != final {
+		t.Fatalf("existing release changed: %q, %v", got, err)
+	}
 }
 
 func TestPublishingDestination(t *testing.T) {

@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -538,7 +540,14 @@ func cmdPublish(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	fs := newFlagSet("publish", stderr, "[--registry NAME] [--preview] <archive.kpar> [https-url.kpar]")
 	name := fs.String("registry", "", "configured publishing registry")
 	preview := fs.Bool("preview", false, "verify and show the registry release without uploading")
-	digest := fs.String("sha256", "", "require the previewed archive digest")
+	var digest string
+	fs.Func("sha256", "require the previewed archive digest", func(value string) error {
+		if sum, err := hex.DecodeString(value); err != nil || len(sum) != sha256.Size {
+			return errors.New("expected a 64-digit hexadecimal SHA-256 digest")
+		}
+		digest = strings.ToLower(value)
+		return nil
+	})
 	if len(args) == 3 && args[1] == "--registry" {
 		args = []string{"--registry", args[2], "--", args[0]}
 	}
@@ -550,7 +559,7 @@ func cmdPublish(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
-		message, err := c.Publish(ctx, fs.Arg(0), *name, *preview, *digest)
+		message, err := c.Publish(ctx, fs.Arg(0), *name, *preview, digest)
 		if err != nil {
 			return err
 		}

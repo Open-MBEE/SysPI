@@ -107,11 +107,11 @@ func openArchive(p string, collect bool) (*Archive, []string, error) {
 			rc.Close()
 			return nil, nil, fmt.Errorf("%s: member %s appears twice", p, name)
 		}
-		total += int64(f.UncompressedSize64)
-		if total > MaxArchiveSize {
+		if f.UncompressedSize64 > uint64(MaxArchiveSize-total) {
 			rc.Close()
 			return nil, nil, fmt.Errorf("%s: members unpack to more than %d bytes", p, MaxArchiveSize)
 		}
+		total += int64(f.UncompressedSize64)
 		a.byName[name] = f
 	}
 	if _, err := a.readMetaFiles(); err != nil {
@@ -172,20 +172,31 @@ func (a *Archive) verify(collect bool) ([]string, error) {
 	}
 	sort.Strings(names)
 	var bad []string
+	buf := make([]byte, 32*1024)
+	h := sha256.New()
 	for _, name := range names {
 		f := a.byName[name]
 		// Every member is read: the ZIP CRC catches a damaged member even
 		// when the metadata records no checksum for it.
-		data, err := a.readMember(f, MaxArchiveSize)
+		r, err := f.Open()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s: %s: %w", a.Path, name, err)
+		}
+		h.Reset()
+		n, err := io.CopyBuffer(h, io.LimitReader(r, int64(f.UncompressedSize64)+1), buf)
+		r.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", a.Path, name, err)
+		}
+		if n != int64(f.UncompressedSize64) {
+			return nil, fmt.Errorf("%s: %s: unexpected member size", a.Path, name)
 		}
 		sums, ok := a.Meta.Checksum[name]
 		if !ok || !sums.Recorded() {
 			a.Unrecorded = append(a.Unrecorded, name)
 			continue
 		}
-		if err := checkSums(name, data, sums); err != nil {
+		if err := checkDigest(name, [sha256.Size]byte(h.Sum(nil)), sums); err != nil {
 			if !collect {
 				return nil, fmt.Errorf("%s: %v", a.Path, err)
 			}

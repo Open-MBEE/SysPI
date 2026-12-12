@@ -39,6 +39,9 @@ func inspect(file string) (Entry, error) {
 }
 
 func (h *handler) registerPublishing(mux *http.ServeMux, root string, cfg Config) error {
+	if len(cfg.Namespaces) == 0 {
+		return nil
+	}
 	for ns, p := range cfg.Namespaces {
 		if !origin.RegistryID("pkg:generic/"+ns+"/probe") || len(p.Readers) == 0 {
 			return fmt.Errorf("invalid namespace or missing readers: %q", ns)
@@ -49,12 +52,19 @@ func (h *handler) registerPublishing(mux *http.ServeMux, root string, cfg Config
 			}
 		}
 	}
-	// Only complete, digest-named archives are catalog records. Ignore interrupted staging files.
+	// Static catalog entries retain their explicit readers even with release-shaped names.
+	static := make(map[string]bool, len(cfg.Entries))
+	for _, e := range cfg.Entries {
+		static[filepath.Clean(e.Path)] = true
+	}
 	files, err := os.ReadDir(root)
 	if err != nil {
 		return err
 	}
 	for _, file := range files {
+		if static[file.Name()] {
+			continue
+		}
 		if !strings.HasPrefix(file.Name(), "published-") || !strings.HasSuffix(file.Name(), ".kpar") || len(file.Name()) != len("published-.kpar")+64 {
 			continue
 		}
@@ -71,10 +81,9 @@ func (h *handler) registerPublishing(mux *http.ServeMux, root string, cfg Config
 			return fmt.Errorf("duplicate release %s %s", e.Package, e.Version)
 		}
 	}
-	if len(cfg.Namespaces) == 0 {
-		return nil
-	}
 	slots := make(chan struct{}, 4)
+	// Allow parallel transfers but only one ZIP directory and metadata parse at a time.
+	verify := make(chan struct{}, 1)
 	mux.HandleFunc("PUT /v1/packages/{publisher}/{name}/{file}", func(w http.ResponseWriter, r *http.Request) {
 		user := h.authorize(w, r)
 		if user == "" {
@@ -122,7 +131,13 @@ func (h *handler) registerPublishing(mux *http.ServeMux, root string, cfg Config
 			http.Error(w, "incomplete upload", 400)
 			return
 		}
+		select {
+		case verify <- struct{}{}:
+		case <-r.Context().Done():
+			return
+		}
 		e, err := inspect(tmp.Name())
+		<-verify
 		if err != nil || e.Package != id || e.Version != v {
 			http.Error(w, "invalid archive or identity mismatch", 422)
 			return
@@ -134,8 +149,7 @@ func (h *handler) registerPublishing(mux *http.ServeMux, root string, cfg Config
 			http.Error(w, "release already exists", 412)
 			return
 		}
-		// A single writer owns the volume. Link atomically without replacing an existing archive.
-		err = os.Link(tmp.Name(), filepath.Join(root, e.Path))
+		err = commitRelease(tmp.Name(), filepath.Join(root, e.Path))
 		if err == nil {
 			h.insert(e)
 		}
