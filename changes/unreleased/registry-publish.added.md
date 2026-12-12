@@ -1,1 +1,0 @@
-- Publish verified KPARs to named registries with namespace permissions and persistent, immutable releases. Deploy a single registry with Docker Compose or Helm.
