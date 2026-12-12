@@ -62,3 +62,10 @@ kubectl -n syspi rollout status deployment/registry-syspi
 ```
 
 The internal HTTPS endpoint is https://registry-syspi.syspi.svc:8443. Use a certificate with that DNS name. Expose it externally only through a suitable HTTPS or TLS passthrough route. Restart the Deployment after rotating Secrets. Keep a single replica and Recreate strategy. The default 10 GiB ReadWriteOnce PVC is retained at uninstall. To reuse a retained volume set persistence.existingClaim to its name. Ensure UID/GID 65532 can write it. Test backup and restore before using the service for shared releases.
+
+## Package discovery
+
+Authenticated GET /v1/packages returns an array of objects with a package
+identity and its readable versions, newest semantic version first. Packages
+without a readable release are omitted. Write permission alone does not
+grant discovery. Older registries support direct lookups via /v1/versions.

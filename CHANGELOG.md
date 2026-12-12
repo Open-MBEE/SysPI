@@ -4,6 +4,12 @@ All notable changes to SysPI are recorded here, in [Keep a Changelog](https://ke
 form; SysPI follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and each release's tag
 equals its version, as `.project.json` requires of the packages it installs.
 
+## 0.6.0 - 2026-12-12
+
+### Added
+
+- Add authenticated GET /v1/packages discovery for registry clients. Each account sees only packages and versions it can read, ordered by package identity and descending semantic version.
+
 ## 0.5.0 - 2026-12-12
 
 ### Added

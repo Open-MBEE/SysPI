@@ -73,6 +73,15 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("concurrent uploads: %d %d", a, b)
 	}
 	for range 2 {
+		if got := call("GET", "/v1/packages", "unknown", nil); got.Code != 401 {
+			t.Fatal("anonymous catalog access")
+		}
+		if got := call("GET", "/v1/packages", "writer", nil); got.Code != 200 || strings.TrimSpace(got.Body.String()) != "[]" {
+			t.Fatal("writer can discover a private release")
+		}
+		if got := call("GET", "/v1/packages", "reader", nil); got.Code != 200 || strings.TrimSpace(got.Body.String()) != `[{"package":"pkg:generic/test/sensor","versions":["1.0.0"]}]` {
+			t.Fatal("unexpected catalog", got.Body.String())
+		}
 		archive := "/v1/archive?package=pkg:generic/test/sensor&version=1.0.0"
 		if got := call("GET", archive, "reader", nil); got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), data) {
 			t.Fatal("download mismatch")
@@ -95,6 +104,15 @@ func TestPublish(t *testing.T) {
 		server, err = New(storage, cfg)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if got := call("GET", "/v1/packages", "unknown", nil); got.Code != 401 {
+			t.Fatal("anonymous catalog access")
+		}
+		if got := call("GET", "/v1/packages", "reader", nil); got.Code != 200 || strings.TrimSpace(got.Body.String()) != "[]" {
+			t.Fatal("static entry visible to unauthorized reader")
+		}
+		if got := call("GET", "/v1/packages", "writer", nil); got.Code != 200 || strings.TrimSpace(got.Body.String()) != `[{"package":"pkg:generic/test/sensor","versions":["1.0.0"]}]` {
+			t.Fatal("unexpected catalog", got.Body.String())
 		}
 		archive := "/v1/archive?package=pkg:generic/test/sensor&version=1.0.0"
 		if call("GET", archive, "writer", nil).Code != 200 || call("GET", archive, "reader", nil).Code != 404 {
