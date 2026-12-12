@@ -17,11 +17,13 @@ import (
 )
 
 type Endpoint struct {
-	URL         string `json:"url"`
-	TokenEnv    string `json:"tokenEnv"`
-	Certificate string `json:"certificate"`
-	Key         string `json:"key"`
-	CA          string `json:"ca"`
+	Name           string `json:"name,omitempty"`
+	DefaultPublish bool   `json:"defaultPublish,omitempty"`
+	URL            string `json:"url"`
+	TokenEnv       string `json:"tokenEnv"`
+	Certificate    string `json:"certificate"`
+	Key            string `json:"key"`
+	CA             string `json:"ca"`
 }
 
 type Client struct {

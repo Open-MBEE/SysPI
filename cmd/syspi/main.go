@@ -21,6 +21,7 @@ import (
 	"github.com/Open-MBEE/SysPI/internal/install"
 	"github.com/Open-MBEE/SysPI/internal/origin"
 	"github.com/Open-MBEE/SysPI/internal/project"
+	"github.com/Open-MBEE/SysPI/internal/registry"
 	"github.com/Open-MBEE/SysPI/internal/vcs"
 	"github.com/Open-MBEE/SysPI/internal/version"
 )
@@ -534,11 +535,29 @@ func cmdBundle(ctx context.Context, args []string, stdout, stderr io.Writer) err
 }
 
 func cmdPublish(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := newFlagSet("publish", stderr, "<archive.kpar> <https-url.kpar>")
+	fs := newFlagSet("publish", stderr, "[--registry NAME] [--preview] <archive.kpar> [https-url.kpar]")
+	name := fs.String("registry", "", "configured publishing registry")
+	preview := fs.Bool("preview", false, "verify and show the registry release without uploading")
+	digest := fs.String("sha256", "", "require the previewed archive digest")
+	if len(args) == 3 && args[1] == "--registry" {
+		args = []string{"--registry", args[2], "--", args[0]}
+	}
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 2 {
+	if fs.NArg() == 1 {
+		c, err := registry.LoadClient()
+		if err != nil {
+			return err
+		}
+		message, err := c.Publish(ctx, fs.Arg(0), *name, *preview, *digest)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, message)
+		return nil
+	}
+	if fs.NArg() != 2 || fs.NFlag() != 0 {
 		fs.Usage()
 		return errUsage
 	}

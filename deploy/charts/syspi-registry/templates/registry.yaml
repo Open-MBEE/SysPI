@@ -1,0 +1,98 @@
+{{- $name := printf "%s-syspi" .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- if not .Values.persistence.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - name: https
+      port: {{ .Values.service.port }}
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: registry
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: https
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            httpGet: {scheme: HTTPS, path: /healthz, port: https}
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {scheme: HTTPS, path: /healthz, port: https}
+          livenessProbe:
+            httpGet: {scheme: HTTPS, path: /healthz, port: https}
+          volumeMounts:
+            - {name: releases, mountPath: /data}
+            - {name: scratch, mountPath: /tmp}
+            - {name: catalog, mountPath: /config, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: releases
+          persistentVolumeClaim:
+            claimName: {{ default $name .Values.persistence.existingClaim | quote }}
+        - name: scratch
+          emptyDir: {}
+        - name: catalog
+          secret:
+            secretName: {{ required "catalogSecret is required" .Values.catalogSecret | quote }}
+            defaultMode: 0440
+        - name: tls
+          secret:
+            secretName: {{ required "tlsSecret is required" .Values.tlsSecret | quote }}
+            defaultMode: 0440

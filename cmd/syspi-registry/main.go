@@ -61,6 +61,6 @@ func run() error {
 		tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 	}
 	server := &http.Server{Addr: *addr, Handler: handler, TLSConfig: tlsConfig,
-		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute}
+		ReadTimeout: 5 * time.Minute, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute}
 	return server.ListenAndServeTLS(*cert, *key)
 }

@@ -1,0 +1,23 @@
+services:
+  registry:
+    build: .
+    image: syspi-registry:dev
+    restart: unless-stopped
+    ports:
+      - "${SYSPI_BIND:-127.0.0.1}:${SYSPI_PORT:-18444}:8443"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=512m,mode=1777
+    volumes:
+      - releases:/data
+      - ./deploy/local/config:/config:ro
+      - ./deploy/local/tls:/tls:ro
+    healthcheck:
+      test: ["CMD", "/probe"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+volumes:
+  releases: {}
