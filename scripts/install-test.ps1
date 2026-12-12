@@ -5,7 +5,7 @@ Runs install.ps1 against a fake release served from this machine.
 .DESCRIPTION
 Called by install-test.sh with the server it started; run alone (on Windows CI) it builds
 the fake releases with build-release-artifacts.sh under Git Bash and starts the server itself.
-Needs Go, python3 and, when run alone, bash (Git for Windows has it).
+Needs Go and, when run alone, Python and Bash (Git for Windows has it).
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
 [CmdletBinding()]
@@ -57,14 +57,28 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $Work 'site/mirror/latest') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $Work "site/releases/download/$Good") -Destination (Join-Path $Work 'site/mirror/latest/download') -Recurse
 
+        $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $portFile = Join-Path $Work 'port'
-        $Server = Start-Process -FilePath python3 -ArgumentList @((Join-Path $Root 'scripts/install-test-server.py'), (Join-Path $Work 'site'), $Good) -RedirectStandardOutput $portFile -PassThru -NoNewWindow
-        $port = $null
-        foreach ($attempt in 1..50) {
-            if ((Test-Path -LiteralPath $portFile) -and (Get-Content -LiteralPath $portFile -ErrorAction SilentlyContinue)) { $port = @(Get-Content -LiteralPath $portFile)[0].Trim(); break }
+        $serverErrors = Join-Path $Work 'server-stderr'
+        $serverScript = Join-Path $Root 'scripts/install-test-server.py'
+        $site = Join-Path $Work 'site'
+        # Start-Process joins ArgumentList into one string, so quote both paths.
+        $serverArguments = @('"{0}"' -f $serverScript) + @('"{0}"' -f $site) + @($Good)
+        $Server = Start-Process -FilePath $python -ArgumentList $serverArguments -RedirectStandardOutput $portFile -RedirectStandardError $serverErrors -PassThru -NoNewWindow
+        $port = 0
+        $startup = [Diagnostics.Stopwatch]::StartNew()
+        while ($startup.Elapsed.TotalSeconds -lt 15) {
+            if ($Server.HasExited) { break }
+            $portLine = Get-Content -LiteralPath $portFile -TotalCount 1 -ErrorAction SilentlyContinue
+            if ([int]::TryParse($portLine, [ref]$port) -and $port -gt 0 -and $port -le 65535) { break }
+            $port = 0
             Start-Sleep -Milliseconds 100
         }
-        if (-not $port) { throw 'the release server did not start' }
+        if (-not $port) {
+            $status = if ($Server.HasExited) { "exit code $($Server.ExitCode)" } else { 'startup timed out' }
+            $stderr = Get-Content -LiteralPath $serverErrors -Raw -ErrorAction SilentlyContinue
+            throw "the release server did not start ($status). Python: $python. $stderr"
+        }
         $BaseUrl = "http://127.0.0.1:$port/releases"
         $Mirror = "http://127.0.0.1:$port/mirror"
     }
