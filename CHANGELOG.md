@@ -4,6 +4,16 @@ All notable changes to SysPI are recorded here, in [Keep a Changelog](https://ke
 form; SysPI follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and each release's tag
 equals its version, as `.project.json` requires of the packages it installs.
 
+## 0.5.0 - 2026-12-12
+
+### Added
+
+- Publish verified KPARs to named registries with namespace permissions and persistent, immutable releases. Deploy a single registry with Docker Compose or Helm.
+
+### Fixed
+
+- Support publishing KPAR releases in Windows registry storage directories with paths longer than 260 characters.
+
 ## 0.4.0 - 2026-12-12
 
 ### Added

@@ -5,9 +5,12 @@ package project
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -305,6 +308,26 @@ func rawZip(t *testing.T, members map[string]string) string {
 	p := filepath.Join(t.TempDir(), "raw.kpar")
 	os.WriteFile(p, buf.Bytes(), 0o644)
 	return p
+}
+
+func TestVerifyStreamsLargeMember(t *testing.T) {
+	content := strings.Repeat("x", 16<<20)
+	file := rawZip(t, map[string]string{
+		ProjectFile:   `{"name":"large","version":"1.0.0"}`,
+		MetaFile:      fmt.Sprintf(`{"index":{},"created":"2000-01-01T00:00:00Z","checksum":{"large.sysml":{"algorithm":"SHA256","value":"%x"}}}`, sha256.Sum256([]byte(content))),
+		"large.sysml": content,
+	})
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	a, err := OpenArchive(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated >= 8<<20 {
+		t.Fatalf("verifying a 16 MiB member allocated %d bytes", allocated)
+	}
 }
 
 func TestOpenArchiveRefusals(t *testing.T) {

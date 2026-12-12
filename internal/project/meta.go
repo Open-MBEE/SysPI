@@ -304,11 +304,14 @@ func sortedKeys(m map[string]Checksums) []string {
 // checkSums verifies the recorded checksums this tool understands; an entry
 // with an algorithm it does not implement is an error, not a pass.
 func checkSums(rel string, data []byte, sums Checksums) error {
+	return checkDigest(rel, sha256.Sum256(data), sums)
+}
+
+func checkDigest(rel string, sum [sha256.Size]byte, sums Checksums) error {
 	for _, c := range sums {
 		switch strings.ToUpper(strings.ReplaceAll(c.Algorithm, "-", "")) {
 		case "NONE":
 		case "SHA256":
-			sum := sha256.Sum256(data)
 			if !strings.EqualFold(hex.EncodeToString(sum[:]), c.Value) {
 				return fmt.Errorf("checksum mismatch for %s: %s records SHA256 %s, content has %s", rel, MetaFile, c.Value, hex.EncodeToString(sum[:]))
 			}
