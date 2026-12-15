@@ -23,7 +23,6 @@ theme:
     text: ABeeZee
   features:
     - navigation.instant
-    - navigation.tracking
     - navigation.top
     - navigation.tabs
     - navigation.tabs.sticky
