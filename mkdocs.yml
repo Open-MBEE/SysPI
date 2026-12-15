@@ -2,7 +2,7 @@
 # MkDocs is only the renderer. docs/index.md is framed by the landing template.
 site_name: SysPI
 site_description: SysPI, the SysML Package Installer — fetch, verify, install and lock KerML and SysML v2 packages from any git, Subversion or Mercurial repository
-site_url: https://open-mbee.github.io/SysPI/
+site_url: https://syspi.openmbee.org/
 repo_url: https://github.com/Open-MBEE/SysPI
 repo_name: Open-MBEE/SysPI
 edit_uri: edit/develop/docs/
