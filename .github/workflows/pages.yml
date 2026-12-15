@@ -1,0 +1,67 @@
+name: Pages
+
+# The site is docs/ rendered by MkDocs. A pull request that changes an input builds it;
+# a push to develop also publishes it. --strict: a broken link fails the build.
+on:
+  pull_request:
+    paths:
+      - docs/**
+      - overrides/**
+      - mkdocs.yml
+      - docs-requirements.txt
+      - .github/workflows/pages.yml
+  push:
+    branches: [develop]
+    paths:
+      - docs/**
+      - overrides/**
+      - mkdocs.yml
+      - docs-requirements.txt
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; cancelling one in flight would leave the site behind.
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install documentation toolchain
+        run: python -m pip install -r docs-requirements.txt
+      - name: Build documentation site
+        run: python -m mkdocs build --strict
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    # Only develop of Open-MBEE/SysPI is published; a fork or another branch only builds.
+    if: github.event_name != 'pull_request' && github.repository == 'Open-MBEE/SysPI' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

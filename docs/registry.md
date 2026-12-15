@@ -44,7 +44,7 @@ VCS trees need to be published as KPARs before using this command.
 
 ## Publish to a configured registry
 
-See [deployment and access rules](../deploy/README.md). Give client endpoints distinct `name` values and optionally mark one with `"defaultPublish": true`. The only configured registry is the implicit default. With several endpoints, name a destination or designate one default. Discovery order is unchanged.
+See [deployment and access rules](https://github.com/Open-MBEE/SysPI/blob/develop/deploy/README.md). Give client endpoints distinct `name` values and optionally mark one with `"defaultPublish": true`. The only configured registry is the implicit default. With several endpoints, name a destination or designate one default. Discovery order is unchanged.
 
 Use `syspi publish --preview --registry team sensor.kpar` to display the verified identity, destination and SHA-256. Use `syspi publish sensor.kpar --registry team` to publish. Automation can require the previewed digest with `syspi publish --sha256 DIGEST --registry team sensor.kpar`. Supplying a positional HTTPS artifact URL keeps the existing static upload behavior.
 

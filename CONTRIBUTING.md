@@ -36,6 +36,22 @@ The repository follows git-flow:
 - Keep pull requests to one feature or fix.
 - Never rebase or force-push a branch that has a pull request; merge `develop` into it instead.
 
+## Documentation site
+
+`docs/` is published at <https://open-mbee.github.io/SysPI/> with MkDocs (`mkdocs.yml`; the
+landing page template and brand styles are under `overrides/`). The Pages workflow
+(`.github/workflows/pages.yml`) builds the site on every pull request that touches it and
+publishes it on every push to `develop`. To preview locally:
+
+```sh
+python3 -m pip install -r docs-requirements.txt
+python3 -m mkdocs serve            # http://127.0.0.1:8000
+python3 -m mkdocs build --strict   # what CI runs; a broken link fails
+```
+
+A new page goes in `nav` in `mkdocs.yml`. Colours, logo and typeface follow the
+[OpenMBEE brand guidelines](https://www.openmbee.org/brand.html).
+
 ## Releases
 
 1. On a `release/x.y.z` branch from `develop`, run `python3 scripts/changelog.py release x.y.z`:

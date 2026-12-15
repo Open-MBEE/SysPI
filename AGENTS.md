@@ -48,7 +48,7 @@ internal/project/   .project.json, .meta.json, .kpar reading, verification, bund
 internal/lock/      .project.lock.json
 internal/install/   resolver: usages → lock entries → lib/
 tests/e2e/          end-to-end suite on local fixtures
-docs/               design and format notes
+docs/               the documentation site's pages (MkDocs: mkdocs.yml, overrides/)
 changes/unreleased/ changelog fragments
 ```
 
