@@ -1,0 +1,39 @@
+/* The OpenMBEE brand colours (https://www.openmbee.org/brand.html). */
+:root {
+  --openmbee-dark-blue: #10052f;
+  --openmbee-light-blue: #64ddfa;
+  --openmbee-grey: #d6d6d6;
+  --openmbee-accent: #3e8db5; /* light backgrounds only */
+  /* Text on white: the light blue fails WCAG AA there; this is 5.7:1. */
+  --openmbee-link: #0a6f8c;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 256;
+}
+
+[data-md-color-primary="custom"] {
+  --md-primary-fg-color: var(--openmbee-dark-blue);
+  --md-primary-fg-color--light: var(--openmbee-accent);
+  --md-primary-fg-color--dark: var(--openmbee-dark-blue);
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: var(--openmbee-grey);
+}
+
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: var(--openmbee-accent);
+  --md-accent-fg-color--transparent: rgba(62, 141, 181, .1);
+  --md-accent-bg-color: #fff;
+  --md-typeset-a-color: var(--openmbee-link);
+}
+
+[data-md-color-scheme="slate"][data-md-color-accent="custom"] {
+  --md-accent-fg-color: var(--openmbee-light-blue);
+  --md-accent-fg-color--transparent: rgba(100, 221, 250, .1);
+  --md-accent-bg-color: var(--openmbee-dark-blue);
+  --md-typeset-a-color: var(--openmbee-light-blue);
+}
+
+.md-copyright__highlight a {
+  text-decoration: underline;
+}

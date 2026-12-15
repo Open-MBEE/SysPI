@@ -3,3 +3,4 @@
 /deploy/local/
 /docker-vendor/
 __pycache__/
+/site/

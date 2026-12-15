@@ -1,0 +1,32 @@
+{#- The landing page: a hero above docs/index.md, which carries the rest as Markdown. -#}
+{% extends "main.html" %}
+
+{% block tabs %}
+  {{ super() }}
+  <section class="syspi-hero">
+    <div class="md-grid syspi-hero__inner">
+      <div>
+        <p class="syspi-hero__kicker">SysML Package Installer</p>
+        <h1>Packages for KerML and SysML v2, straight from version control.</h1>
+        <p class="syspi-hero__lead">
+          SysPI fetches, verifies, installs and locks model packages. A package is any git,
+          Subversion or Mercurial repository with <code>.project.json</code> at a tag, so
+          there is no index to run and nothing to upload.
+        </p>
+        <div class="syspi-hero__cta">
+          <a class="syspi-btn syspi-btn--primary" href="{{ 'quickstart/' | url }}">Quick start</a>
+          <a class="syspi-btn syspi-btn--ghost" href="{{ 'install/' | url }}">Install</a>
+          <a class="syspi-btn syspi-btn--ghost" href="{{ config.repo_url }}">GitHub</a>
+        </div>
+      </div>
+      <pre class="syspi-term" aria-label="Example terminal session"><span class="p">$</span> pip install syspi
+<span class="p">$</span> syspi init -publisher acme -name rover
+<span class="o">initialised acme-rover_0.1.0 in . (.project.json, .meta.json)</span>
+<span class="p">$</span> syspi add pkg:git/github.com/MBSE4U/sysmod-sysmlv2@5.1.5
+<span class="o">installed sysmod 5.1.5 (git 5.1.5 07286ecd…) -> lib/mbse4u-sysmod_5.1.5</span>
+<span class="o">1 package(s) locked: 1 installed, 0 already present …</span>
+<span class="p">$</span> syspi verify
+<span class="o">1 package(s) checked against .project.lock.json: no discrepancy</span></pre>
+    </div>
+  </section>
+{% endblock %}
