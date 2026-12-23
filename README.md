@@ -3,7 +3,7 @@
 A package manager for KerML / SysML v2 project-interchange packages: **a package is any git
 repository with `.project.json` at a tag** (Subversion and Mercurial too). Binary: `syspi`.
 
-Documentation: <https://open-mbee.github.io/SysPI/> (install, quick start, command reference).
+Documentation: <https://syspi.openmbee.org/> (install, quick start, command reference).
 
 SysPI fetches, verifies, installs and locks packages. It is independent of
 [OpenSysML](https://github.com/Open-MBEE/OpenSysML), whose `sysml` and `sysml-lsp` only *read*

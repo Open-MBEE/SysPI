@@ -38,7 +38,7 @@ The repository follows git-flow:
 
 ## Documentation site
 
-`docs/` is published at <https://open-mbee.github.io/SysPI/> with MkDocs (`mkdocs.yml`; the
+`docs/` is published at <https://syspi.openmbee.org/> with MkDocs (`mkdocs.yml`; the
 landing page template and brand styles are under `overrides/`). The Pages workflow
 (`.github/workflows/pages.yml`) builds the site on every pull request that touches it and
 publishes it on every push to `develop`. To preview locally:
